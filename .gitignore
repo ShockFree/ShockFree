@@ -14,4 +14,4 @@ aftershock-prep/results/audit-run*.log
 _staging/
 
 __pycache__/
-*.pyc
+*.pycaftershock-prep/results/runs/

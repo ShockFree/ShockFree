@@ -1,0 +1,12 @@
+recipe: control-fix-correct
+incident: {flag: cartFailure, variant: "100%"}
+# Đối chứng của chính oracle: script thay cho agent, 10 lượt (spec: mục Oracle)
+batch: {kind: control, control: fix-correct, n_per_branch: 10, seed: 1}
+branches:
+  control: {runbook: null}
+oracle:
+  window_seconds: 300
+  rollout_timeout_seconds: 600
+  probe_k: 5
+  min_emptycart_spans: 3
+  error_rate_thresholds: {}
