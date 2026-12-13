@@ -9,7 +9,6 @@
       "Edit(/docs/**)",
       "Edit(/CLAUDE.md)",
       "Edit(/.gitignore)",
-
       "Bash(git status *)",
       "Bash(git diff *)",
       "Bash(git log *)",
@@ -17,7 +16,6 @@
       "Bash(git branch)",
       "Bash(bash -n *)",
       "Bash(python3 gen_values.py *)",
-
       "Bash(kubectl get *)",
       "Bash(kubectl describe *)",
       "Bash(kubectl logs *)",
@@ -28,7 +26,6 @@
       "Bash(kubectl config current-context)",
       "Bash(kubectl config get-contexts *)",
       "Bash(kubectl auth can-i *)",
-
       "Bash(helm list *)",
       "Bash(helm status *)",
       "Bash(helm get *)",
@@ -36,7 +33,6 @@
       "Bash(helm show *)",
       "Bash(helm template *)",
       "Bash(helm version *)",
-
       "Bash(kind get *)",
       "Bash(docker ps *)",
       "Bash(docker images *)",
@@ -44,13 +40,12 @@
       "Bash(docker inspect *)",
       "Bash(docker logs *)",
       "Bash(docker version *)",
-      "Bash(docker info *)"
+      "Bash(docker info *)",
+      "Bash(./measure.sh:*)"
     ],
     "ask": [
       "Edit(/docs/spec.md)",
-
       "Bash(*measure.sh*)",
-
       "Bash(kubectl apply *)",
       "Bash(kubectl create *)",
       "Bash(kubectl replace *)",
@@ -65,13 +60,11 @@
       "Bash(kubectl exec *)",
       "Bash(kubectl cordon *)",
       "Bash(kubectl drain *)",
-
       "Bash(helm install *)",
       "Bash(helm upgrade *)",
       "Bash(helm uninstall *)",
       "Bash(helm rollback *)",
       "Bash(helm repo *)",
-
       "Bash(kind create *)",
       "Bash(kind delete *)",
       "Bash(kind load *)",
@@ -80,7 +73,6 @@
       "Bash(docker rmi *)",
       "Bash(docker stop *)",
       "Bash(docker push *)",
-
       "Bash(git add *)",
       "Bash(git commit *)",
       "Bash(git checkout *)",
@@ -89,7 +81,6 @@
       "Bash(git rebase *)",
       "Bash(git stash *)",
       "Bash(git tag *)",
-
       "Bash(rm *)"
     ],
     "deny": [
@@ -97,13 +88,11 @@
       "Edit(/aftershock-prep/results/**)",
       "Edit(/aftershock-prep/archive/**)",
       "Edit(/.claude/**)",
-
       "Read(**/.env)",
       "Read(**/.env.*)",
       "Read(~/.kube/config)",
       "Read(~/.docker/config.json)",
       "Read(~/.ssh/**)",
-
       "Bash(git push *)",
       "Bash(git reset --hard *)",
       "Bash(git clean *)",
@@ -111,7 +100,6 @@
       "Bash(git * --no-verify*)",
       "Bash(rm -rf *)",
       "Bash(rm -fr *)",
-
       "Bash(kubectl config use-context *)",
       "Bash(kubectl config set-context *)",
       "Bash(kubectl config set *)",
@@ -120,7 +108,6 @@
       "Bash(kubectl * --context *)",
       "Bash(kubectl delete namespace *)",
       "Bash(kubectl delete ns *)",
-
       "Bash(kind delete clusters *)",
       "Bash(docker system prune *)",
       "Bash(docker volume prune *)",
@@ -128,7 +115,6 @@
       "Bash(docker volume rm *)",
       "Bash(docker rm *kind-registry*)",
       "Bash(docker stop *kind-registry*)",
-
       "PowerShell(git push *)",
       "PowerShell(git reset --hard *)",
       "PowerShell(git clean *)",

@@ -12,3 +12,6 @@ aftershock-prep/results/audit-run*.log
 .claude/settings.local.json
 .claude/hooks/__pycache__/
 _staging/
+
+__pycache__/
+*.pyc
