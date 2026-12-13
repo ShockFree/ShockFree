@@ -6,3 +6,9 @@ aftershock-prep/results/audit-run*.log
 
 # Tar image tạm khi nạp bằng kind load
 *.tar
+
+# Claude Code: log của hook và cấu hình riêng từng máy
+.claude/logs/
+.claude/settings.local.json
+.claude/hooks/__pycache__/
+_staging/
