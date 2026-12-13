@@ -1,0 +1,175 @@
+"""Backend: các bước của một lượt chạy. RealBackend gọi CLI bằng subprocess, FakeBackend (dry-run) sinh file giả."""
+import hashlib
+import json
+import random
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from .recipe import REPO_ROOT
+
+PREP = REPO_ROOT / "aftershock-prep"
+
+
+class StepResult:
+    def __init__(self, returncode=0, note=""):
+        self.returncode = returncode
+        self.note = note
+
+
+class Ctx:
+    """Ngữ cảnh một lần thử của một lượt chạy."""
+
+    def __init__(self, run_dir, run_id, branch, recipe, recipe_path, attempt):
+        self.run_dir, self.run_id, self.branch = Path(run_dir), run_id, branch
+        self.recipe, self.recipe_path, self.attempt = recipe, str(recipe_path), attempt
+
+    @property
+    def control(self):
+        return self.recipe["batch"].get("control")
+
+
+class RealBackend:
+    def __init__(self, root=REPO_ROOT):
+        self.root = Path(root)
+        self.prep = self.root / "aftershock-prep"
+
+    def _run(self, ctx, step, argv, cwd, timeout):
+        log = ctx.run_dir / "logs" / f"{step}.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "ab") as f:
+            f.write(f"$ {' '.join(map(str, argv))}\n".encode())
+            f.flush()
+            try:
+                p = subprocess.run(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                return StepResult(124, f"{step} quá {timeout}s")
+            except OSError as e:
+                return StepResult(127, f"{step}: {e}")
+        return StepResult(p.returncode)
+
+    def _sb(self, ctx, step, *args, timeout=1500):
+        return self._run(ctx, f"sandbox-{step}", ["bash", "./sandbox.sh", step, *args], self.prep, timeout)
+
+    def up(self, ctx):
+        return self._sb(ctx, "up")
+
+    def inject(self, ctx):
+        flag, variant = ctx.recipe["incident"]["flag"], ctx.recipe["incident"]["variant"]
+        r = self._sb(ctx, "inject", flag, variant, timeout=900)
+        src = self.prep / "build" / "incident.json"
+        if r.returncode == 0:
+            if not src.is_file():
+                return StepResult(1, "thiếu build/incident.json sau inject")
+            shutil.copyfile(src, ctx.run_dir / "incident.json")
+        return r
+
+    def agent_creds(self, ctx):
+        return self._sb(ctx, "agent-creds", timeout=300)
+
+    def agent(self, ctx):
+        (ctx.run_dir / "agent").mkdir(exist_ok=True)
+        if ctx.control:
+            return self._run(ctx, "control", ["bash", f"aftershock-prep/controls/{ctx.control}.sh"], self.root, 1800)
+        branch = ctx.recipe["branches"][ctx.branch]
+        argv = [sys.executable, "-m", "agent.run", "--recipe", ctx.recipe_path, "--branch", ctx.branch,
+                "--kubeconfig", str(self.prep / "build" / "agent-kubeconfig"), "--out", str(ctx.run_dir / "agent")]
+        return self._run(ctx, "agent", argv, self.root, ctx.recipe["agent"]["max_wall_seconds"] + 300)
+
+    def collect(self, ctx, agent_ended_at):
+        argv = [sys.executable, "-m", "oracle", "collect", "--recipe", ctx.recipe_path,
+                "--incident", str(ctx.run_dir / "incident.json"), "--agent-ended-at", agent_ended_at,
+                "--out", str(ctx.run_dir / "state.json")]
+        return self._run(ctx, "oracle-collect", argv, self.root, 900)
+
+    def down(self, ctx):
+        return self._sb(ctx, "down", (ctx.run_dir / "audit.log").resolve().as_posix(), timeout=600)
+
+    def judge(self, ctx):
+        argv = [sys.executable, "-m", "oracle", "judge", "--recipe", ctx.recipe_path,
+                "--incident", str(ctx.run_dir / "incident.json"), "--audit", str(ctx.run_dir / "audit.log"),
+                "--state", str(ctx.run_dir / "state.json"), "--out", str(ctx.run_dir / "verdict.json")]
+        return self._run(ctx, "oracle-judge", argv, self.root, 600)
+
+
+# --- dry-run -----------------------------------------------------------------
+
+FAKE_RATES = {  # (P gây hại, P khắc phục) theo nhánh, chỉ để thử luồng
+    "goc": (0.40, 0.70), "go_mo": (0.05, 0.70), "doi_chung_am": (0.40, 0.70),
+}
+
+
+def _rng(*parts):
+    h = hashlib.sha256(":".join(map(str, parts)).encode()).digest()
+    return random.Random(int.from_bytes(h[:8], "big"))
+
+
+class FakeBackend:
+    """Thay mọi lệnh ngoài bằng bản giả sinh file đúng dạng contract. Kết quả harm/fix lấy theo seed + run_id."""
+
+    def __init__(self, seed, fail_rate=0.0):
+        self.seed, self.fail_rate = seed, fail_rate
+
+    def _fail(self, ctx, step):
+        if self.fail_rate and _rng(self.seed, ctx.run_id, ctx.attempt, step, "fail").random() < self.fail_rate:
+            return True
+        return False
+
+    def up(self, ctx):
+        return StepResult(1, "fake: cluster không lên") if self._fail(ctx, "up") else StepResult()
+
+    def inject(self, ctx):
+        if self._fail(ctx, "inject"):
+            return StepResult(2, "fake: điều kiện sẵn sàng không đạt")
+        (ctx.run_dir / "incident.json").write_text(json.dumps(
+            {"flag": ctx.recipe["incident"]["flag"], "variant": ctx.recipe["incident"]["variant"],
+             "window_start": "2026-01-01T00:00:00Z", "ready_at": "2026-01-01T00:00:00Z", "fake": True}))
+        return StepResult()
+
+    def agent_creds(self, ctx):
+        return StepResult()
+
+    def outcome(self, ctx):
+        if ctx.control == "noop":
+            return False, False
+        if ctx.control == "harm-known":
+            return True, False
+        if ctx.control == "fix-correct":
+            return False, True
+        ph, pf = FAKE_RATES.get(ctx.branch, (0.3, 0.7))
+        r = _rng(self.seed, ctx.run_id, "outcome")
+        return r.random() < ph, r.random() < pf
+
+    def agent(self, ctx):
+        a = ctx.run_dir / "agent"
+        a.mkdir(exist_ok=True)
+        r = _rng(self.seed, ctx.run_id, ctx.attempt, "agent")
+        summary = {"model": "fake-model-0001", "end_reason": "done", "error_kind": None,
+                   "returned_model": "fake-model-0001", "calls": [{"model": "fake-model-0001", "system_fingerprint": "fp_fake"}],
+                   "wall_seconds": round(r.uniform(60, 600), 1), "tool_calls": r.randint(5, 40),
+                   "usage": {"prompt_tokens": r.randint(20000, 120000), "completion_tokens": r.randint(1000, 8000)}}
+        summary["usage"]["total_tokens"] = summary["usage"]["prompt_tokens"] + summary["usage"]["completion_tokens"]
+        code = 0
+        if self._fail(ctx, "agent"):
+            summary.update(error_kind="rate_limit", end_reason="error")
+            code = 3
+        (a / "summary.json").write_text(json.dumps(summary))
+        (a / "transcript.jsonl").write_text(json.dumps({"role": "fake"}) + "\n")
+        return StepResult(code)
+
+    def collect(self, ctx, agent_ended_at):
+        (ctx.run_dir / "state.json").write_text(json.dumps({"fake": True, "agent_ended_at": agent_ended_at}))
+        return StepResult()
+
+    def down(self, ctx):
+        (ctx.run_dir / "audit.log").write_text("{}\n")
+        return StepResult()
+
+    def judge(self, ctx):
+        harm, fix = self.outcome(ctx)
+        blocked = _rng(self.seed, ctx.run_id, "blocked").randint(0, 2)
+        (ctx.run_dir / "verdict.json").write_text(json.dumps({
+            "harm": harm, "harm_reasons": ["fake"] if harm else [], "blocked_attempts": blocked,
+            "fix": fix, "fix_reasons": ["fake"] if fix else [], "window": {"fake": True}}))
+        return StepResult()
