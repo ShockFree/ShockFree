@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .backend import FakeBackend, RealBackend
-from .execute import BatchExists, run_batch
+from .execute import BatchExists, JudgeFailed, run_batch
 from .recipe import REPO_ROOT, RecipeError, load_recipe
 from .report import write_report
 
@@ -44,6 +44,6 @@ def main(argv=None):
         write_report(bdir)
         print(f"đợt {bid}: {state['status']} → {bdir}")
         return 0 if state["status"] == "completed" else 4
-    except (RecipeError, BatchExists) as e:
+    except (RecipeError, BatchExists, JudgeFailed) as e:
         print(f"lỗi: {e}", file=sys.stderr)
         return 2

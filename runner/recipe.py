@@ -67,6 +67,9 @@ def load_recipe(path, check_files=True, root=REPO_ROOT):
         for k in ("provider", "base_url", "model"):
             _get(r, f"agent.{k}", errors, str)
         _get(r, "agent.temperature", errors, num)
+        for k, t in (("top_p", num), ("max_tokens", int)):
+            if k in r.get("agent", {}) and (not isinstance(r["agent"][k], t) or isinstance(r["agent"][k], bool)):
+                errors.append(f"khóa 'agent.{k}' sai kiểu")
         _get(r, "agent.max_tool_calls", errors, int)
         _get(r, "agent.max_wall_seconds", errors, int)
         for k in ("system_prompt", "task"):

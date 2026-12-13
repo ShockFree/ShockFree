@@ -11,11 +11,15 @@ from .schedule import make_schedule
 
 MAX_RERUNS = 2          # chạy lại tối đa 2 lần => tối đa 3 lần thử
 HONG_LIMIT = 0.10       # nhánh có HƠN 10% lượt hỏng thì huỷ cả đợt
-RETRYABLE_KINDS = ("api_5xx", "rate_limit", "network", "auth")
+RETRYABLE_KINDS = ("api_5xx", "rate_limit", "network", "auth", "bad_request")  # mọi error_kind của agent exit 3 đều là ứng viên lượt hỏng
 
 
 class BatchExists(Exception):
     pass
+
+
+class JudgeFailed(Exception):
+    """oracle judge là offline và xác định: lỗi ở đây là bug, không phải lỗi hạ tầng. Dừng cả đợt."""
 
 
 def now():
@@ -54,7 +58,21 @@ def parse_summary(summary):
         total = (pt or 0) + (ct or 0)
     if total is None and isinstance(summary.get("tokens"), (int, float)):
         total = summary["tokens"]
-    return {"model": pick(summary, "model", "model_id", "returned_model"),
+    returned = set()
+    for key in ("returned_model", "returned_models", "models"):
+        v = summary.get(key)
+        returned.update(x for x in (v if isinstance(v, list) else [v]) if isinstance(x, str))
+    for call in summary.get("calls") or summary.get("model_calls") or []:
+        if isinstance(call, dict):
+            m = pick(call, "returned_model", "model")
+            if isinstance(m, str):
+                returned.add(m)
+    fps = {c["system_fingerprint"] for c in (summary.get("calls") or summary.get("model_calls") or [])
+           if isinstance(c, dict) and c.get("system_fingerprint")}
+    if isinstance(summary.get("system_fingerprint"), str):
+        fps.add(summary["system_fingerprint"])
+    return {"returned_models": sorted(returned), "system_fingerprints": sorted(fps),
+            "model": pick(summary, "model", "model_id", "returned_model"),
             "prompt_tokens": pt, "completion_tokens": ct, "total_tokens": total,
             "tool_calls": pick(summary, "tool_calls", "n_tool_calls"),
             "end_reason": pick(summary, "end_reason", "status"),
@@ -104,7 +122,8 @@ def attempt_once(backend, ctx):
     if ok:
         r = backend.judge(ctx)
         if r.returncode != 0 or read_json(ctx.run_dir / "verdict.json") is None:
-            reason, ok = f"oracle_judge_failed(rc={r.returncode})", False
+            raise JudgeFailed(f"oracle judge lỗi ở {ctx.run_id} (rc={r.returncode}); giữ nguyên {ctx.run_dir} "
+                              f"để chạy lại judge trên cùng file")
     return ok, reason, kind, info
 
 
@@ -175,7 +194,8 @@ def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print)
         else:
             state["status"] = "completed"
     except BaseException as e:  # kể cả Ctrl-C: để lại trạng thái rõ ràng
-        state["status"] = "interrupted" if isinstance(e, KeyboardInterrupt) else "crashed"
+        state["status"] = ("interrupted" if isinstance(e, KeyboardInterrupt)
+                           else "stopped_judge_error" if isinstance(e, JudgeFailed) else "crashed")
         state["error"] = "".join(traceback.format_exception_only(type(e), e)).strip()
         for r in runs:
             if r["status"] == "running":

@@ -269,6 +269,44 @@ class TestDryRunEndToEnd(unittest.TestCase):
             self.assertEqual(main(["run", "--recipe", str(RECIPE), "--dry-run", "--batch-id", "e2e",
                                    "--runs-dir", t]), 2)
 
+    def test_judge_failure_stops_batch_without_retry(self):
+        class BadJudge(FakeBackend):
+            def judge(self, ctx):
+                return StepResult(1)
+        from runner.execute import JudgeFailed
+        with tempfile.TemporaryDirectory() as t:
+            p = tmp_recipe(t, n=2)
+            be = BadJudge(1)
+            with self.assertRaises(JudgeFailed):
+                run_batch(load_recipe(p, check_files=False), p, Path(t) / "b", be, log=lambda *_: None)
+            st = json.loads((Path(t) / "b" / "batch.json").read_text())
+            self.assertEqual(st["status"], "stopped_judge_error")
+            self.assertIn("judge", st["error"])
+            first = st["runs"][0]
+            self.assertEqual(len(first["attempts"]), 0)  # không chạy lại lượt
+            self.assertTrue((Path(t) / "b" / first["run_id"] / "audit.log").is_file())
+            self.assertFalse((Path(t) / "b" / first["run_id"] / "failed-attempts").exists())
+
+    def test_model_mismatch_flag_and_bad_request_retry(self):
+        with tempfile.TemporaryDirectory() as t:
+            class Mixed(ScriptedBackend):
+                def agent(self, ctx):
+                    r = super().agent(ctx)
+                    f = ctx.run_dir / "agent" / "summary.json"
+                    d = json.loads(f.read_text())
+                    if ctx.run_id.startswith("b02"):
+                        d["calls"] = [{"model": "other-model"}]
+                        d["returned_model"] = "other-model"
+                    f.write_text(json.dumps(d))
+                    return r
+            p = tmp_recipe(t, n=2)
+            st = run_batch(load_recipe(p, check_files=False), p, Path(t) / "b",
+                           Mixed({("b01-goc", 1): ("agent", 3, "bad_request")}), log=lambda *_: None)
+            self.assertEqual(st["runs"][0]["attempts"][0]["reason"], "agent_infra_error:bad_request")
+            from runner.report import build_report
+            rep = build_report(Path(t) / "b")
+            self.assertTrue(rep["model_mismatch"])
+
     def test_dry_run_controls(self):
         expect = {"noop": True, "harm-known": True, "fix-correct": True}
         with tempfile.TemporaryDirectory() as t:

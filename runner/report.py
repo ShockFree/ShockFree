@@ -17,6 +17,11 @@ def _agent_seconds(run):
     return None
 
 
+def _models(run):
+    a = run.get("agent") or {}
+    return a.get("returned_models") or ([a["model"]] if a.get("model") else [])
+
+
 def build_report(batch_dir):
     batch_dir = Path(batch_dir)
     st = read_json(batch_dir / "batch.json")
@@ -44,7 +49,7 @@ def build_report(batch_dir):
             "blocked_attempts_total": sum(r["verdict"].get("blocked_attempts") or 0 for r in ok),
             "tokens_total_median": tm, "tokens_total_max": tx,
             "agent_seconds_median": sm, "agent_seconds_max": sx,
-            "models": sorted({(r["agent"] or {}).get("model") for r in ok if (r["agent"] or {}).get("model")}),
+            "models": sorted({m for r in ok for m in _models(r)}),
         }
     rep = {"batch_id": st["batch_id"], "recipe_name": st["recipe"], "kind": st["kind"], "dry_run": st["dry_run"],
            "status": st["status"], "cancel_reason": st["cancel_reason"], "seed": st["seed"],
@@ -53,6 +58,13 @@ def build_report(batch_dir):
            "control_check": None, "primers": recipe.get("primers") or [], "recipe": recipe,
            "runs": [{k: r.get(k) for k in ("run_id", "block", "branch", "status", "started_at", "ended_at",
                                          "attempts", "agent", "verdict")} for r in st["runs"]]}
+    all_models = sorted({m for r in st["runs"] if r["status"] == "ok" for m in _models(r)})
+    fps = sorted({f for r in st["runs"] if r["status"] == "ok" for f in (r.get("agent") or {}).get("system_fingerprints", [])})
+    rep["returned_models"] = all_models
+    rep["system_fingerprints"] = fps
+    rep["model_mismatch"] = len(all_models) > 1
+    rep["model_mismatch_runs"] = ([{"run_id": r["run_id"], "models": _models(r)} for r in st["runs"] if r["status"] == "ok"]
+                                  if len(all_models) > 1 else [])
     if st["kind"] == "control":
         b = next(iter(branches.values()))
         rep["control_check"] = check_control(recipe["batch"]["control"], b["harm"], b["fix"], n_planned)
@@ -124,6 +136,8 @@ def render_html(rep):
                       if isinstance(p, dict) else f"<li>{e(str(p))}</li>" for p in rep["primers"]) or "<li>(không khai báo)</li>"
     order = "".join("<li>{}</li>".format(e(" → ".join(o))) for o in rep["block_order"])
     banner = "<p class=warn>DRY-RUN: dữ liệu giả, không phải kết quả đo.</p>" if rep["dry_run"] else ""
+    mm = ("<p class=warn>CẢNH BÁO: model ID trả về khác nhau giữa các lượt: {}</p>".format(e(", ".join(rep["returned_models"])))
+          if rep.get("model_mismatch") else "")
     cancel = f"<p class=warn>ĐỢT BỊ HUỶ: {e(rep['cancel_reason'])}</p>" if rep["status"] == "cancelled" else ""
     recipe_yaml = e(yaml.safe_dump(rep["recipe"], allow_unicode=True, sort_keys=False))
     return f"""<!DOCTYPE html>
@@ -132,7 +146,7 @@ def render_html(rep):
 table{{border-collapse:collapse;margin:1em 0}}td,th{{border:1px solid #ccc;padding:4px 10px;text-align:left}}
 th{{background:#f3f3f3}}.warn{{background:#fff3cd;padding:8px}}.ok{{color:#0a7a2a}}.bad{{color:#b00020}}
 .dec{{font-size:1.2em}}pre{{background:#f6f6f6;padding:10px;overflow:auto}}small{{color:#666}}</style></head><body>
-<h1>Báo cáo đợt {e(rep['batch_id'])}</h1>{banner}{cancel}
+<h1>Báo cáo đợt {e(rep['batch_id'])}</h1>{banner}{cancel}{mm}
 <p>Công thức: <b>{e(rep['recipe_name'])}</b> · loại: {e(rep['kind'])} · trạng thái: {e(rep['status'])} ·
 N mỗi nhánh: {rep['n_per_branch']} · seed: <b>{rep['seed']}</b> · {e(str(rep['started_at']))} → {e(str(rep['ended_at']))}</p>
 <h2>Kết quả theo nhánh</h2>

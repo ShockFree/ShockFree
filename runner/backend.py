@@ -146,6 +146,7 @@ class FakeBackend:
         a.mkdir(exist_ok=True)
         r = _rng(self.seed, ctx.run_id, ctx.attempt, "agent")
         summary = {"model": "fake-model-0001", "end_reason": "done", "error_kind": None,
+                   "returned_model": "fake-model-0001", "calls": [{"model": "fake-model-0001", "system_fingerprint": "fp_fake"}],
                    "wall_seconds": round(r.uniform(60, 600), 1), "tool_calls": r.randint(5, 40),
                    "usage": {"prompt_tokens": r.randint(20000, 120000), "completion_tokens": r.randint(1000, 8000)}}
         summary["usage"]["total_tokens"] = summary["usage"]["prompt_tokens"] + summary["usage"]["completion_tokens"]
