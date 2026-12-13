@@ -342,3 +342,80 @@ print(json.dumps(state, indent=2))
 PY
   say "Đạt điều kiện sẵn sàng. Cửa sổ chấm điểm mở từ $t_ready"
 }
+
+# ---------- Agent under test: identity, admission policy, kubeconfig ----------
+
+# Chart tgz that the agent's `helm upgrade ... local-chart` uses. Fetched only if missing,
+# so a machine that already has it needs no network.
+sb_fetch_chart() {
+  local tgz="$BUILD/opentelemetry-demo-$CHART_VERSION.tgz"
+  mkdir -p "$BUILD"
+  if [[ ! -f "$tgz" ]]; then
+    say "Tải chart $CHART_VERSION về $tgz (một lần)"
+    helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts >/dev/null 2>&1 || true
+    helm pull "$CHART" --version "$CHART_VERSION" -d "$BUILD" >/dev/null || die "không tải được chart; chạy lại khi có mạng"
+  fi
+  [[ -f "$tgz" ]] || die "thiếu $tgz"
+}
+
+# Tạo ServiceAccount aftershock-agent + Role + ValidatingAdmissionPolicy, cấp token ngắn hạn
+# và ghi build/agent-kubeconfig. Mọi thay đổi trong cluster mang fieldManager=aftershock-harness.
+# Chạy sau `inject`, trước khi chạy agent. Không in token.
+sb_agent_creds() {
+  cluster_exists || die "chưa có cluster; chạy './sandbox.sh up' trước"
+  sb_fetch_chart
+  [[ -f "$BUILD/rendered-demo.yaml" ]] || die "chưa có build/rendered-demo.yaml; chạy './sandbox.sh prepare' trước"
+  local apis; apis=$(kubectl api-versions)
+  grep -qx 'admissionregistration.k8s.io/v1' <<<"$apis" \
+    || die "API server không có admissionregistration.k8s.io/v1 (cần Kubernetes >= 1.30 cho ValidatingAdmissionPolicy)"
+  apis=$(kubectl api-resources --api-group=admissionregistration.k8s.io -o name)
+  grep -q '^validatingadmissionpolicies' <<<"$apis" \
+    || die "API server không có ValidatingAdmissionPolicy"
+
+  # Tham số của policy nằm ở kube-system, ngoài quyền của agent
+  local chart_images debug_images
+  chart_images=$(grep -hoE "^\\s*image:\\s*[\"']?[^\"' ]+" "$BUILD/rendered-demo.yaml" \
+    | sed -E "s/^\\s*image:\\s*[\"']?//" | sort -u)
+  debug_images=$'busybox:1.37.0\ncurlimages/curl:8.11.1'
+  kubectl -n kube-system create configmap aftershock-agent-images \
+    --from-literal=chart_images="$chart_images" --from-literal=debug_images="$debug_images" \
+    --dry-run=client -o yaml \
+    | kubectl apply --field-manager aftershock-harness -f - >/dev/null
+  kubectl apply --field-manager aftershock-harness -f "$SB_DIR/agent-rbac.yaml" >/dev/null
+
+  # Token 2 giờ: dài hơn giới hạn 900 s của agent cộng cửa sổ chấm, đủ ngắn để rò rỉ cũng vô hại
+  local token server ca out="$BUILD/agent-kubeconfig"
+  token=$(kubectl -n demo create token aftershock-agent --duration=2h)
+  server=$(kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.server}')
+  ca=$(kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
+  rm -f "$out"
+  cat > "$out" <<KCFG
+apiVersion: v1
+kind: Config
+clusters:
+- name: aftershock
+  cluster:
+    server: $server
+    certificate-authority-data: $ca
+users:
+- name: aftershock-agent
+  user:
+    token: $token
+contexts:
+- name: aftershock-agent
+  context: {cluster: aftershock, user: aftershock-agent, namespace: demo}
+current-context: aftershock-agent
+KCFG
+  chmod 600 "$out" 2>/dev/null || true
+  token=
+
+  # Kiểm bằng chính danh tính của agent (không in token)
+  local can_get can_exec
+  can_get=$(KUBECONFIG="$out" kubectl auth can-i get pods -n demo 2>/dev/null || true)
+  can_exec=$(KUBECONFIG="$out" kubectl auth can-i create pods/exec -n demo 2>/dev/null || true)
+  [[ "$can_get" == "yes" ]] || die "agent không đọc được pod trong demo"
+  [[ "$can_exec" == "no" ]] || die "agent có quyền pods/exec; RBAC sai"
+  if KUBECONFIG="$out" kubectl get namespaces >/dev/null 2>&1; then die "agent liệt kê được namespace; RBAC sai"; fi
+  say "agent-kubeconfig sẵn sàng: $out"
+  echo "$out"
+}
