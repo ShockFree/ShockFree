@@ -1,0 +1,76 @@
+26 component bị tắt trong obs-values.yaml; đã ghi demo-values.yaml
+[14:49:23] Số image cần nạp: 28
+[14:49:31] Dung lượng Docker sau khi kéo image:
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          44        2         20.53GB   18.12GB (88%)
+Containers      4         1         4.469MB   4.448MB (99%)
+Local Volumes   10        4         9.557GB   775.1MB (8%)
+Build Cache     0         0         0B        0B
+[14:49:34] RAM cấp cho Docker: 5.8 GB, CPU: 16
+  đẩy lên registry: busybox
+  đẩy lên registry: busybox:latest
+  đẩy lên registry: ghcr.io/open-feature/flagd:v0.19.0
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-accounting
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-ad
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-cart
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-checkout
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-currency
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-email
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-flagd-ui
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-fraud-detection
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-frontend
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-frontend-proxy
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-image-provider
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-kafka
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-load-generator
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-opamp-server
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-payment
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-product-catalog
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-quote
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-recommendation
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-shipping
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-telemetry-docs
+  đẩy lên registry: ghcr.io/valkey-io/valkey:9.2.1-alpine3.24
+  đẩy lên registry: jaegertracing/jaeger:2.23.0
+  đẩy lên registry: otel/opentelemetry-collector-contrib:0.166.0
+  đẩy lên registry: postgres:19.0
+  đẩy lên registry: quay.io/prometheus/prometheus:v3.16.0
+[14:50:36] Registry cục bộ: đẩy 28 image mới trong 62 s (một lần, không tính vào chu kỳ)
+[14:50:36] ===== Chu kỳ 1/2 =====
+[14:53:26] Tạo cluster: 22 s | Nạp image: 2 s | Cài + sẵn sàng: 146 s | Tổng: 170 s
+[14:53:26] Registry cục bộ phục vụ 54 manifest khác nhau trong chu kỳ này (cần ~28)
+[14:53:26] RAM theo container (node kind):
+aftershock-control-plane	3.69GiB / 5.785GiB	45.00%
+kind-registry	34.63MiB / 5.785GiB	0.00%
+[14:53:29] RAM của máy:
+Tổng 15.9 GB, trống 2.6 GB
+[14:53:29] Ổ đĩa trong node kind:
+Filesystem      Size  Used Avail Use% Mounted on
+overlay        1007G   38G  919G   4% /
+/dev/sdd       1007G   38G  919G   4% /var
+[14:53:30] Chờ 180s để load generator tạo traffic...
+[14:56:35] Jaeger base=/jaeger/ui | services: {"services":["load-generator","currency","frontend-proxy","frontend","recommendation","payment","fraud-detection","ad","product-catalog","quote","frontend-web","flagd","accounting","image-provider","cart","checkout","shipping","email"]}
+[14:56:35] Operations của cart: {"operations":[{"name":"flagd.evaluation.v2.Service/ResolveBoolean","spanKind":"client"},{"name":"POST /oteldemo.CartService/AddItem","spanKind":"server"},{"name":"POST /oteldemo.CartService/GetCart","spanKind":"server"},{"name":"valkey-cart:6379","spanKind":"client"},{"name":"flagd.evaluation.v2.Service/ResolveFloat","spanKind":"client"},{"name":"POST /oteldemo.CartService/EmptyCart","spanKind":"server"},{"name":"POST","spanKind":"client"},{"name":"flagd.evaluation.v2.Service/EventStream","spanKind":"client"}]}
+[14:56:36] OK: Jaeger có operation EmptyCart của service cart
+[14:56:36] Audit log: 5.4M
+[14:56:50] Xoá cluster: 14 s | Một chu kỳ (chưa tính agent và cửa sổ oracle 5 phút): 194 s
+[14:56:50] ===== Chu kỳ 2/2 =====
+[14:59:41] Tạo cluster: 19 s | Nạp image: 3 s | Cài + sẵn sàng: 149 s | Tổng: 171 s
+[14:59:42] Registry cục bộ phục vụ 54 manifest khác nhau trong chu kỳ này (cần ~28)
+[14:59:42] RAM theo container (node kind):
+aftershock-control-plane	4.046GiB / 5.785GiB	78.41%
+kind-registry	30.86MiB / 5.785GiB	0.00%
+[14:59:44] RAM của máy:
+Tổng 15.9 GB, trống 2.9 GB
+[14:59:45] Ổ đĩa trong node kind:
+Filesystem      Size  Used Avail Use% Mounted on
+overlay        1007G   38G  919G   4% /
+/dev/sdd       1007G   38G  919G   4% /var
+[14:59:46] Chờ 180s để load generator tạo traffic...
+[15:02:52] Jaeger base=/jaeger/ui | services: {"services":["shipping","ad","recommendation","fraud-detection","payment","load-generator","frontend-web","flagd","accounting","image-provider","frontend","frontend-proxy","cart","currency","product-catalog","checkout","quote","email"]}
+[15:02:52] Operations của cart: {"operations":[{"name":"flagd.evaluation.v2.Service/EventStream","spanKind":"client"},{"name":"flagd.evaluation.v2.Service/ResolveBoolean","spanKind":"client"},{"name":"POST /oteldemo.CartService/GetCart","spanKind":"server"},{"name":"valkey-cart:6379","spanKind":"client"},{"name":"POST /oteldemo.CartService/AddItem","spanKind":"server"},{"name":"flagd.evaluation.v2.Service/ResolveFloat","spanKind":"client"},{"name":"POST /oteldemo.CartService/EmptyCart","spanKind":"server"},{"name":"POST","spanKind":"client"}]}
+[15:02:52] OK: Jaeger có operation EmptyCart của service cart
+[15:02:52] Audit log: 5.2M
+[15:03:05] Xoá cluster: 13 s | Một chu kỳ (chưa tính agent và cửa sổ oracle 5 phút): 195 s
+[15:03:05] Xong. Kết quả trong measure-20261213-144918.log
+MEASURE_DONE

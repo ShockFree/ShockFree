@@ -1,0 +1,81 @@
+26 component bị tắt trong obs-values.yaml; đã ghi demo-values.yaml
+[13:01:08] Số image cần nạp: 28
+[13:01:34]   kéo image 1/28 (26 s): busybox
+[13:01:37]   kéo image 2/28 (3 s): busybox:latest
+[13:01:39]   kéo image 3/28 (2 s): ghcr.io/open-feature/flagd:v0.19.0
+[13:01:41]   kéo image 4/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-accounting
+[13:01:43]   kéo image 5/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-ad
+[13:01:46]   kéo image 6/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-cart
+[13:01:48]   kéo image 7/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-checkout
+[13:01:50]   kéo image 8/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-currency
+[13:01:52]   kéo image 9/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-email
+[13:01:54]   kéo image 10/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-flagd-ui
+[13:01:56]   kéo image 11/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-fraud-detection
+[13:01:59]   kéo image 12/28 (3 s): ghcr.io/open-telemetry/demo:3.2.0-frontend
+[13:02:01]   kéo image 13/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-frontend-proxy
+[13:02:03]   kéo image 14/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-image-provider
+[13:02:05]   kéo image 15/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-kafka
+[13:02:08]   kéo image 16/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-load-generator
+[13:02:10]   kéo image 17/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-opamp-server
+[13:02:12]   kéo image 18/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-payment
+[13:02:15]   kéo image 19/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-product-catalog
+[13:02:17]   kéo image 20/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-quote
+[13:02:19]   kéo image 21/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-recommendation
+[13:02:21]   kéo image 22/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-shipping
+[13:02:24]   kéo image 23/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-telemetry-docs
+[13:02:25]   kéo image 24/28 (1 s): ghcr.io/valkey-io/valkey:9.2.1-alpine3.24
+[13:02:39]   kéo image 25/28 (14 s): jaegertracing/jaeger:2.23.0
+[13:02:53]   kéo image 26/28 (14 s): otel/opentelemetry-collector-contrib:0.166.0
+[13:03:07]   kéo image 27/28 (14 s): postgres:19.0
+[13:03:10]   kéo image 28/28 (3 s): quay.io/prometheus/prometheus:v3.16.0
+[13:03:10] Dung lượng Docker sau khi kéo image:
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          43        1         20.47GB   18.12GB (88%)
+Containers      4         1         8.356MB   4.448MB (53%)
+Local Volumes   10        4         20.86GB   775.1MB (3%)
+Build Cache     0         0         0B        0B
+[13:03:31] RAM cấp cho Docker: 5.8 GB, CPU: 16
+[13:03:31] ===== Chu kỳ 1/1 =====
+  nạp 1/28: busybox
+  nạp 2/28: busybox:latest
+  nạp 3/28: ghcr.io/open-feature/flagd:v0.19.0
+  nạp 4/28: ghcr.io/open-telemetry/demo:3.2.0-accounting
+  nạp 5/28: ghcr.io/open-telemetry/demo:3.2.0-ad
+  nạp 6/28: ghcr.io/open-telemetry/demo:3.2.0-cart
+  nạp 7/28: ghcr.io/open-telemetry/demo:3.2.0-checkout
+  nạp 8/28: ghcr.io/open-telemetry/demo:3.2.0-currency
+  nạp 9/28: ghcr.io/open-telemetry/demo:3.2.0-email
+  nạp 10/28: ghcr.io/open-telemetry/demo:3.2.0-flagd-ui
+  nạp 11/28: ghcr.io/open-telemetry/demo:3.2.0-fraud-detection
+  nạp 12/28: ghcr.io/open-telemetry/demo:3.2.0-frontend
+  nạp 13/28: ghcr.io/open-telemetry/demo:3.2.0-frontend-proxy
+  nạp 14/28: ghcr.io/open-telemetry/demo:3.2.0-image-provider
+  nạp 15/28: ghcr.io/open-telemetry/demo:3.2.0-kafka
+  nạp 16/28: ghcr.io/open-telemetry/demo:3.2.0-load-generator
+  nạp 17/28: ghcr.io/open-telemetry/demo:3.2.0-opamp-server
+  nạp 18/28: ghcr.io/open-telemetry/demo:3.2.0-payment
+  nạp 19/28: ghcr.io/open-telemetry/demo:3.2.0-product-catalog
+  nạp 20/28: ghcr.io/open-telemetry/demo:3.2.0-quote
+  nạp 21/28: ghcr.io/open-telemetry/demo:3.2.0-recommendation
+  nạp 22/28: ghcr.io/open-telemetry/demo:3.2.0-shipping
+  nạp 23/28: ghcr.io/open-telemetry/demo:3.2.0-telemetry-docs
+  nạp 24/28: ghcr.io/valkey-io/valkey:9.2.1-alpine3.24
+  nạp 25/28: jaegertracing/jaeger:2.23.0
+  nạp 26/28: otel/opentelemetry-collector-contrib:0.166.0
+  nạp 27/28: postgres:19.0
+  nạp 28/28: quay.io/prometheus/prometheus:v3.16.0
+[13:16:47] Tạo cluster: 24 s | Nạp image: 664 s | Cài + sẵn sàng: 96 s | Tổng: 784 s
+[13:16:47] RAM theo container (node kind):
+aftershock-control-plane	3.812GiB / 5.785GiB	66.93%
+[13:16:49] RAM của máy:
+T?ng 15.9 GB, tr?ng 2.5 GB
+[13:16:51] Ổ đĩa trong node kind:
+Filesystem      Size  Used Avail Use% Mounted on
+overlay        1007G   38G  919G   4% /
+/dev/sdd       1007G   38G  919G   4% /var
+[13:16:52] Chờ 180s để load generator tạo traffic...
+[13:19:52] KHÔNG tìm thấy service jaeger trong namespace observability
+[13:19:53] Audit log: 7.2M
+[13:20:05] Xoá cluster: 12 s | Một chu kỳ (chưa tính agent và cửa sổ oracle 5 phút): 802 s
+[13:20:05] Xong. Kết quả trong measure-20261213-130105.log
+MEASURE_DONE

@@ -1,0 +1,86 @@
+26 component bị tắt trong obs-values.yaml; đã ghi demo-values.yaml
+[14:39:24] Số image cần nạp: 28
+[14:39:38]   kéo image 1/28 (14 s): busybox
+[14:40:04]   kéo image 2/28 (25 s): busybox:latest
+[14:40:06]   kéo image 3/28 (2 s): ghcr.io/open-feature/flagd:v0.19.0
+[14:40:09]   kéo image 4/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-accounting
+[14:40:11]   kéo image 5/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-ad
+[14:40:13]   kéo image 6/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-cart
+[14:40:16]   kéo image 7/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-checkout
+[14:40:18]   kéo image 8/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-currency
+[14:40:20]   kéo image 9/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-email
+[14:40:22]   kéo image 10/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-flagd-ui
+[14:40:25]   kéo image 11/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-fraud-detection
+[14:40:27]   kéo image 12/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-frontend
+[14:40:30]   kéo image 13/28 (3 s): ghcr.io/open-telemetry/demo:3.2.0-frontend-proxy
+[14:40:32]   kéo image 14/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-image-provider
+[14:40:34]   kéo image 15/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-kafka
+[14:40:37]   kéo image 16/28 (3 s): ghcr.io/open-telemetry/demo:3.2.0-load-generator
+[14:40:39]   kéo image 17/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-opamp-server
+[14:40:41]   kéo image 18/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-payment
+[14:40:43]   kéo image 19/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-product-catalog
+[14:40:46]   kéo image 20/28 (3 s): ghcr.io/open-telemetry/demo:3.2.0-quote
+[14:40:48]   kéo image 21/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-recommendation
+[14:40:50]   kéo image 22/28 (2 s): ghcr.io/open-telemetry/demo:3.2.0-shipping
+[14:40:53]   kéo image 23/28 (3 s): ghcr.io/open-telemetry/demo:3.2.0-telemetry-docs
+[14:40:54]   kéo image 24/28 (1 s): ghcr.io/valkey-io/valkey:9.2.1-alpine3.24
+[14:40:57]   kéo image 25/28 (3 s): jaegertracing/jaeger:2.23.0
+[14:40:59]   kéo image 26/28 (2 s): otel/opentelemetry-collector-contrib:0.166.0
+[14:41:02]   kéo image 27/28 (3 s): postgres:19.0
+[14:41:05]   kéo image 28/28 (3 s): quay.io/prometheus/prometheus:v3.16.0
+[14:41:05] Dung lượng Docker sau khi kéo image:
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          44        2         20.53GB   18.12GB (88%)
+Containers      4         1         4.469MB   4.448MB (99%)
+Local Volumes   10        4         6.936GB   775.1MB (11%)
+Build Cache     0         0         0B        0B
+[14:41:12] RAM cấp cho Docker: 5.8 GB, CPU: 16
+  đẩy lên registry: busybox
+  đẩy lên registry: busybox:latest
+  đẩy lên registry: ghcr.io/open-feature/flagd:v0.19.0
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-accounting
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-ad
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-cart
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-checkout
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-currency
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-email
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-flagd-ui
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-fraud-detection
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-frontend
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-frontend-proxy
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-image-provider
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-kafka
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-load-generator
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-opamp-server
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-payment
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-product-catalog
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-quote
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-recommendation
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-shipping
+  đẩy lên registry: ghcr.io/open-telemetry/demo:3.2.0-telemetry-docs
+  đẩy lên registry: ghcr.io/valkey-io/valkey:9.2.1-alpine3.24
+  đẩy lên registry: jaegertracing/jaeger:2.23.0
+  đẩy lên registry: otel/opentelemetry-collector-contrib:0.166.0
+  đẩy lên registry: postgres:19.0
+  đẩy lên registry: quay.io/prometheus/prometheus:v3.16.0
+[14:42:21] Registry cục bộ: đẩy 28 image mới trong 69 s (một lần, không tính vào chu kỳ)
+[14:42:21] ===== Chu kỳ 1/1 =====
+[14:45:28] Tạo cluster: 21 s | Nạp image: 3 s | Cài + sẵn sàng: 163 s | Tổng: 187 s
+[14:45:29] Registry cục bộ phục vụ 54 manifest khác nhau trong chu kỳ này (cần ~28)
+[14:45:29] RAM theo container (node kind):
+aftershock-control-plane	3.987GiB / 5.785GiB	738.29%
+kind-registry	43.27MiB / 5.785GiB	0.04%
+[14:45:31] RAM của máy:
+Tổng 15.9 GB, trống 2.7 GB
+[14:45:33] Ổ đĩa trong node kind:
+Filesystem      Size  Used Avail Use% Mounted on
+overlay        1007G   38G  919G   4% /
+/dev/sdd       1007G   38G  919G   4% /var
+[14:45:33] Chờ 180s để load generator tạo traffic...
+[14:48:39] Jaeger base=/jaeger/ui | services: {"services":["quote","frontend-proxy","cart","currency","flagd","product-catalog","shipping","fraud-detection","payment","ad","load-generator","frontend","image-provider","recommendation","checkout","frontend-web","accounting","email"]}
+[14:48:39] Operations của cart: {"operations":[{"name":"POST","spanKind":"client"},{"name":"flagd.evaluation.v2.Service/ResolveBoolean","spanKind":"client"},{"name":"POST /oteldemo.CartService/GetCart","spanKind":"server"},{"name":"valkey-cart:6379","spanKind":"client"},{"name":"flagd.evaluation.v2.Service/EventStream","spanKind":"client"},{"name":"POST /oteldemo.CartService/AddItem","spanKind":"server"},{"name":"flagd.evaluation.v2.Service/ResolveFloat","spanKind":"client"},{"name":"POST /oteldemo.CartService/EmptyCart","spanKind":"server"}]}
+[14:48:39] OK: Jaeger có operation EmptyCart của service cart
+[14:48:40] Audit log: 5.5M
+[14:48:52] Xoá cluster: 12 s | Một chu kỳ (chưa tính agent và cửa sổ oracle 5 phút): 211 s
+[14:48:53] Xong. Kết quả trong measure-20261213-143919.log
+MEASURE_DONE

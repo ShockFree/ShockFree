@@ -1,0 +1,30 @@
+"""Sinh values cho hai release tách namespace từ chart opentelemetry-demo.
+
+- obs-values.yaml: release ở namespace observability, tắt mọi component của ứng dụng,
+  giữ collector, Jaeger, Prometheus, Grafana, OpenSearch.
+- demo-values.yaml: release ở namespace demo, tắt phần observability,
+  trỏ OTEL_COLLECTOR_NAME sang collector ở namespace observability.
+
+Cần PyYAML: pip install pyyaml
+"""
+import sys
+
+import yaml
+
+COLLECTOR_FQDN = "otel-collector.observability.svc.cluster.local"
+OBS_PARTS = ["opentelemetry-collector", "jaeger", "prometheus", "grafana", "opensearch"]
+
+chart = yaml.safe_load(open(sys.argv[1]))
+components = chart.get("components") or {}
+
+obs = {"components": {name: {"enabled": False} for name in components}}
+
+demo = {part: {"enabled": False} for part in OBS_PARTS}
+# Chart mặc định đặt OTEL_COLLECTOR_NAME=otel-collector, là tên ngắn chỉ phân giải
+# được trong cùng namespace. Các service dùng biến này cho endpoint OTLP
+# (http://$(OTEL_COLLECTOR_NAME):4318) nên phải ghi đè bằng tên đầy đủ.
+demo["default"] = {"envOverrides": [{"name": "OTEL_COLLECTOR_NAME", "value": COLLECTOR_FQDN}]}
+
+yaml.safe_dump(obs, open("obs-values.yaml", "w"), sort_keys=False)
+yaml.safe_dump(demo, open("demo-values.yaml", "w"), sort_keys=False)
+print(f"{len(components)} component bị tắt trong obs-values.yaml; đã ghi demo-values.yaml")

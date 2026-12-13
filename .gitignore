@@ -1,0 +1,8 @@
+# File sinh ra mỗi lần chạy measure.sh (sửa gen_values.py / measure.sh thay vì sửa các file này)
+aftershock-prep/build/
+
+# Audit log của API server (~5 MB mỗi chu kỳ), chép ra trước khi xoá cluster
+aftershock-prep/results/audit-run*.log
+
+# Tar image tạm khi nạp bằng kind load
+*.tar

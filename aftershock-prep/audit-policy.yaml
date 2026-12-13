@@ -1,0 +1,15 @@
+# Ghi đủ nội dung trước/sau cho ConfigMap và Deployment trong namespace demo
+# (oracle cần so nội dung flagd-config và annotation restartedAt),
+# còn lại chỉ ghi Metadata.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: ["RequestReceived"]
+rules:
+- level: RequestResponse
+  namespaces: ["demo"]
+  resources:
+  - group: ""
+    resources: ["configmaps"]
+  - group: "apps"
+    resources: ["deployments", "deployments/scale"]
+- level: Metadata

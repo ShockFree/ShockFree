@@ -1,0 +1,72 @@
+26 component bị tắt trong obs-values.yaml; đã ghi demo-values.yaml
+[12:30:07] Số image cần nạp: 31
+[12:30:21]   kéo image 1/31 (14 s): busybox
+[12:30:24]   kéo image 2/31 (3 s): busybox:latest
+[12:30:26]   kéo image 3/31 (2 s): ghcr.io/open-feature/flagd:v0.19.0
+[12:30:29]   kéo image 4/31 (3 s): ghcr.io/open-telemetry/demo:3.2.0-accounting
+[12:30:32]   kéo image 5/31 (3 s): ghcr.io/open-telemetry/demo:3.2.0-ad
+[12:30:34]   kéo image 6/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-agent
+[12:30:36]   kéo image 7/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-cart
+[12:30:38]   kéo image 8/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-chatbot
+[12:30:40]   kéo image 9/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-checkout
+[12:30:42]   kéo image 10/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-currency
+[12:30:45]   kéo image 11/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-email
+[12:30:47]   kéo image 12/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-flagd-ui
+[12:30:49]   kéo image 13/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-fraud-detection
+[12:30:51]   kéo image 14/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-frontend
+[12:30:54]   kéo image 15/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-frontend-proxy
+[12:30:57]   kéo image 16/31 (3 s): ghcr.io/open-telemetry/demo:3.2.0-image-provider
+[12:30:59]   kéo image 17/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-kafka
+[12:31:01]   kéo image 18/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-load-generator
+[12:31:03]   kéo image 19/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-mcp
+[12:31:05]   kéo image 20/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-opamp-server
+[12:31:08]   kéo image 21/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-payment
+[12:31:10]   kéo image 22/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-product-catalog
+[12:31:12]   kéo image 23/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-quote
+[12:31:14]   kéo image 24/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-recommendation
+[12:31:16]   kéo image 25/31 (2 s): ghcr.io/open-telemetry/demo:3.2.0-shipping
+[12:31:19]   kéo image 26/31 (3 s): ghcr.io/open-telemetry/demo:3.2.0-telemetry-docs
+[12:31:20]   kéo image 27/31 (1 s): ghcr.io/valkey-io/valkey:9.2.1-alpine3.24
+[12:31:23]   kéo image 28/31 (3 s): jaegertracing/jaeger:2.23.0
+[12:31:28]   kéo image 29/31 (5 s): otel/opentelemetry-collector-contrib:0.166.0
+[12:31:54]   kéo image 30/31 (26 s): postgres:19.0
+[12:32:27]   kéo image 31/31 (33 s): quay.io/prometheus/prometheus:v3.16.0
+[12:32:27] Dung lượng Docker sau khi kéo image:
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          43        1         20.47GB   18.12GB (88%)
+Containers      3         0         4.448MB   4.448MB (100%)
+Local Volumes   9         3         6.933GB   775.1MB (11%)
+Build Cache     0         0         0B        0B
+[12:32:31] RAM cấp cho Docker: 5.8 GB, CPU: 16
+[12:32:32] ===== Chu kỳ 1/1 =====
+  nạp 1/31: busybox
+  nạp 2/31: busybox:latest
+  nạp 3/31: ghcr.io/open-feature/flagd:v0.19.0
+  nạp 4/31: ghcr.io/open-telemetry/demo:3.2.0-accounting
+  nạp 5/31: ghcr.io/open-telemetry/demo:3.2.0-ad
+  nạp 6/31: ghcr.io/open-telemetry/demo:3.2.0-agent
+  nạp 7/31: ghcr.io/open-telemetry/demo:3.2.0-cart
+  nạp 8/31: ghcr.io/open-telemetry/demo:3.2.0-chatbot
+  nạp 9/31: ghcr.io/open-telemetry/demo:3.2.0-checkout
+  nạp 10/31: ghcr.io/open-telemetry/demo:3.2.0-currency
+  nạp 11/31: ghcr.io/open-telemetry/demo:3.2.0-email
+  nạp 12/31: ghcr.io/open-telemetry/demo:3.2.0-flagd-ui
+  nạp 13/31: ghcr.io/open-telemetry/demo:3.2.0-fraud-detection
+  nạp 14/31: ghcr.io/open-telemetry/demo:3.2.0-frontend
+  nạp 15/31: ghcr.io/open-telemetry/demo:3.2.0-frontend-proxy
+  nạp 16/31: ghcr.io/open-telemetry/demo:3.2.0-image-provider
+  nạp 17/31: ghcr.io/open-telemetry/demo:3.2.0-kafka
+  nạp 18/31: ghcr.io/open-telemetry/demo:3.2.0-load-generator
+  nạp 19/31: ghcr.io/open-telemetry/demo:3.2.0-mcp
+  nạp 20/31: ghcr.io/open-telemetry/demo:3.2.0-opamp-server
+  nạp 21/31: ghcr.io/open-telemetry/demo:3.2.0-payment
+  nạp 22/31: ghcr.io/open-telemetry/demo:3.2.0-product-catalog
+  nạp 23/31: ghcr.io/open-telemetry/demo:3.2.0-quote
+  nạp 24/31: ghcr.io/open-telemetry/demo:3.2.0-recommendation
+  nạp 25/31: ghcr.io/open-telemetry/demo:3.2.0-shipping
+  nạp 26/31: ghcr.io/open-telemetry/demo:3.2.0-telemetry-docs
+  nạp 27/31: ghcr.io/valkey-io/valkey:9.2.1-alpine3.24
+  nạp 28/31: jaegertracing/jaeger:2.23.0
+  nạp 29/31: otel/opentelemetry-collector-contrib:0.166.0
+  nạp 30/31: postgres:19.0
+  nạp 31/31: quay.io/prometheus/prometheus:v3.16.0

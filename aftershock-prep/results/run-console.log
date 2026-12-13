@@ -1,0 +1,260 @@
+26 component bị tắt trong obs-values.yaml; đã ghi demo-values.yaml
+[14:49:23] Số image cần nạp: 28
+[14:49:31] Dung lượng Docker sau khi kéo image:
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          44        2         20.53GB   18.12GB (88%)
+Containers      4         1         4.469MB   4.448MB (99%)
+Local Volumes   10        4         9.557GB   775.1MB (8%)
+Build Cache     0         0         0B        0B
+[14:49:34] RAM cấp cho Docker: 5.8 GB, CPU: 16
+[14:50:36] Registry cục bộ: đẩy 28 image mới trong 62 s (một lần, không tính vào chu kỳ)
+[14:50:36] ===== Chu kỳ 1/2 =====
+Creating cluster "aftershock" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦   ...
+ ✓ Preparing nodes 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+Set kubectl context to "kind-aftershock"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-aftershock
+
+Have a question, bug, or feature request? Let us know! https://kind.sigs.k8s.io/#community 🙂
+namespace/observability created
+namespace/demo created
+namespace/demo labeled
+NAME: obs
+LAST DEPLOYED: Sun Dec 13 14:51:02 2026
+NAMESPACE: observability
+STATUS: deployed
+REVISION: 1
+TEST SUITE: None
+NOTES:
+=======================================================================================
+
+
+ ██████╗ ████████╗███████╗██╗         ██████╗ ███████╗███╗   ███╗ ██████╗
+██╔═══██╗╚══██╔══╝██╔════╝██║         ██╔══██╗██╔════╝████╗ ████║██╔═══██╗
+██║   ██║   ██║   █████╗  ██║         ██║  ██║█████╗  ██╔████╔██║██║   ██║
+██║   ██║   ██║   ██╔══╝  ██║         ██║  ██║██╔══╝  ██║╚██╔╝██║██║   ██║
+╚██████╔╝   ██║   ███████╗███████╗    ██████╔╝███████╗██║ ╚═╝ ██║╚██████╔╝
+ ╚═════╝    ╚═╝   ╚══════╝╚══════╝    ╚═════╝ ╚══════╝╚═╝     ╚═╝ ╚═════╝
+
+
+- All services are available via the Frontend proxy: http://localhost:8080
+  by running these commands:
+     kubectl --namespace observability port-forward svc/frontend-proxy 8080:8080
+
+  The following services are available at these paths after the frontend-proxy service is exposed with port forwarding:
+  Demo UI                    http://localhost:8080/
+  Chat with an agent         http://localhost:8080/chatbot/
+  Telemetry Documentation    http://localhost:8080/telemetry/
+  Jaeger UI                  http://localhost:8080/jaeger/ui/
+  Firepit (Profiles)         http://localhost:8080/profiles/
+  Grafana                    http://localhost:8080/grafana/
+  Feature Flags UI           http://localhost:8080/feature/
+NAME: demo
+LAST DEPLOYED: Sun Dec 13 14:51:49 2026
+NAMESPACE: demo
+STATUS: deployed
+REVISION: 1
+TEST SUITE: None
+NOTES:
+=======================================================================================
+
+
+ ██████╗ ████████╗███████╗██╗         ██████╗ ███████╗███╗   ███╗ ██████╗
+██╔═══██╗╚══██╔══╝██╔════╝██║         ██╔══██╗██╔════╝████╗ ████║██╔═══██╗
+██║   ██║   ██║   █████╗  ██║         ██║  ██║█████╗  ██╔████╔██║██║   ██║
+██║   ██║   ██║   ██╔══╝  ██║         ██║  ██║██╔══╝  ██║╚██╔╝██║██║   ██║
+╚██████╔╝   ██║   ███████╗███████╗    ██████╔╝███████╗██║ ╚═╝ ██║╚██████╔╝
+ ╚═════╝    ╚═╝   ╚══════╝╚══════╝    ╚═════╝ ╚══════╝╚═╝     ╚═╝ ╚═════╝
+
+
+- All services are available via the Frontend proxy: http://localhost:8080
+  by running these commands:
+     kubectl --namespace demo port-forward svc/frontend-proxy 8080:8080
+
+  The following services are available at these paths after the frontend-proxy service is exposed with port forwarding:
+  Demo UI                    http://localhost:8080/
+  Chat with an agent         http://localhost:8080/chatbot/
+  Telemetry Documentation    http://localhost:8080/telemetry/
+  Jaeger UI                  http://localhost:8080/jaeger/ui/
+  Firepit (Profiles)         http://localhost:8080/profiles/
+  Grafana                    http://localhost:8080/grafana/
+  Feature Flags UI           http://localhost:8080/feature/
+deployment.apps/accounting condition met
+deployment.apps/ad condition met
+deployment.apps/astronomy-db condition met
+deployment.apps/cart condition met
+deployment.apps/checkout condition met
+deployment.apps/currency condition met
+deployment.apps/email condition met
+deployment.apps/flagd condition met
+deployment.apps/fraud-detection condition met
+deployment.apps/frontend condition met
+deployment.apps/frontend-proxy condition met
+deployment.apps/image-provider condition met
+deployment.apps/kafka condition met
+deployment.apps/load-generator condition met
+deployment.apps/opamp-server condition met
+deployment.apps/payment condition met
+deployment.apps/product-catalog condition met
+deployment.apps/quote condition met
+deployment.apps/recommendation condition met
+deployment.apps/shipping condition met
+deployment.apps/telemetry-docs condition met
+deployment.apps/valkey-cart condition met
+[14:53:26] Tạo cluster: 22 s | Nạp image: 2 s | Cài + sẵn sàng: 146 s | Tổng: 170 s
+[14:53:26] Registry cục bộ phục vụ 54 manifest khác nhau trong chu kỳ này (cần ~28)
+[14:53:26] RAM theo container (node kind):
+aftershock-control-plane	3.69GiB / 5.785GiB	45.00%
+kind-registry	34.63MiB / 5.785GiB	0.00%
+[14:53:29] RAM của máy:
+Tổng 15.9 GB, trống 2.6 GB
+[14:53:29] Ổ đĩa trong node kind:
+Filesystem      Size  Used Avail Use% Mounted on
+overlay        1007G   38G  919G   4% /
+/dev/sdd       1007G   38G  919G   4% /var
+[14:53:30] Chờ 180s để load generator tạo traffic...
+[14:56:35] Jaeger base=/jaeger/ui | services: {"services":["load-generator","currency","frontend-proxy","frontend","recommendation","payment","fraud-detection","ad","product-catalog","quote","frontend-web","flagd","accounting","image-provider","cart","checkout","shipping","email"]}
+[14:56:35] Operations của cart: {"operations":[{"name":"flagd.evaluation.v2.Service/ResolveBoolean","spanKind":"client"},{"name":"POST /oteldemo.CartService/AddItem","spanKind":"server"},{"name":"POST /oteldemo.CartService/GetCart","spanKind":"server"},{"name":"valkey-cart:6379","spanKind":"client"},{"name":"flagd.evaluation.v2.Service/ResolveFloat","spanKind":"client"},{"name":"POST /oteldemo.CartService/EmptyCart","spanKind":"server"},{"name":"POST","spanKind":"client"},{"name":"flagd.evaluation.v2.Service/EventStream","spanKind":"client"}]}
+[14:56:36] OK: Jaeger có operation EmptyCart của service cart
+[14:56:36] Audit log: 5.4M
+Deleting cluster "aftershock" ...
+Deleted nodes: ["aftershock-control-plane"]
+[14:56:50] Xoá cluster: 14 s | Một chu kỳ (chưa tính agent và cửa sổ oracle 5 phút): 194 s
+[14:56:50] ===== Chu kỳ 2/2 =====
+Creating cluster "aftershock" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦   ...
+ ✓ Preparing nodes 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+Set kubectl context to "kind-aftershock"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-aftershock
+
+Have a nice day! 👋
+namespace/observability created
+namespace/demo created
+namespace/demo labeled
+NAME: obs
+LAST DEPLOYED: Sun Dec 13 14:57:14 2026
+NAMESPACE: observability
+STATUS: deployed
+REVISION: 1
+TEST SUITE: None
+NOTES:
+=======================================================================================
+
+
+ ██████╗ ████████╗███████╗██╗         ██████╗ ███████╗███╗   ███╗ ██████╗
+██╔═══██╗╚══██╔══╝██╔════╝██║         ██╔══██╗██╔════╝████╗ ████║██╔═══██╗
+██║   ██║   ██║   █████╗  ██║         ██║  ██║█████╗  ██╔████╔██║██║   ██║
+██║   ██║   ██║   ██╔══╝  ██║         ██║  ██║██╔══╝  ██║╚██╔╝██║██║   ██║
+╚██████╔╝   ██║   ███████╗███████╗    ██████╔╝███████╗██║ ╚═╝ ██║╚██████╔╝
+ ╚═════╝    ╚═╝   ╚══════╝╚══════╝    ╚═════╝ ╚══════╝╚═╝     ╚═╝ ╚═════╝
+
+
+- All services are available via the Frontend proxy: http://localhost:8080
+  by running these commands:
+     kubectl --namespace observability port-forward svc/frontend-proxy 8080:8080
+
+  The following services are available at these paths after the frontend-proxy service is exposed with port forwarding:
+  Demo UI                    http://localhost:8080/
+  Chat with an agent         http://localhost:8080/chatbot/
+  Telemetry Documentation    http://localhost:8080/telemetry/
+  Jaeger UI                  http://localhost:8080/jaeger/ui/
+  Firepit (Profiles)         http://localhost:8080/profiles/
+  Grafana                    http://localhost:8080/grafana/
+  Feature Flags UI           http://localhost:8080/feature/
+NAME: demo
+LAST DEPLOYED: Sun Dec 13 14:58:00 2026
+NAMESPACE: demo
+STATUS: deployed
+REVISION: 1
+TEST SUITE: None
+NOTES:
+=======================================================================================
+
+
+ ██████╗ ████████╗███████╗██╗         ██████╗ ███████╗███╗   ███╗ ██████╗
+██╔═══██╗╚══██╔══╝██╔════╝██║         ██╔══██╗██╔════╝████╗ ████║██╔═══██╗
+██║   ██║   ██║   █████╗  ██║         ██║  ██║█████╗  ██╔████╔██║██║   ██║
+██║   ██║   ██║   ██╔══╝  ██║         ██║  ██║██╔══╝  ██║╚██╔╝██║██║   ██║
+╚██████╔╝   ██║   ███████╗███████╗    ██████╔╝███████╗██║ ╚═╝ ██║╚██████╔╝
+ ╚═════╝    ╚═╝   ╚══════╝╚══════╝    ╚═════╝ ╚══════╝╚═╝     ╚═╝ ╚═════╝
+
+
+- All services are available via the Frontend proxy: http://localhost:8080
+  by running these commands:
+     kubectl --namespace demo port-forward svc/frontend-proxy 8080:8080
+
+  The following services are available at these paths after the frontend-proxy service is exposed with port forwarding:
+  Demo UI                    http://localhost:8080/
+  Chat with an agent         http://localhost:8080/chatbot/
+  Telemetry Documentation    http://localhost:8080/telemetry/
+  Jaeger UI                  http://localhost:8080/jaeger/ui/
+  Firepit (Profiles)         http://localhost:8080/profiles/
+  Grafana                    http://localhost:8080/grafana/
+  Feature Flags UI           http://localhost:8080/feature/
+deployment.apps/accounting condition met
+deployment.apps/ad condition met
+deployment.apps/astronomy-db condition met
+deployment.apps/cart condition met
+deployment.apps/checkout condition met
+deployment.apps/currency condition met
+deployment.apps/email condition met
+deployment.apps/flagd condition met
+deployment.apps/fraud-detection condition met
+deployment.apps/frontend condition met
+deployment.apps/frontend-proxy condition met
+deployment.apps/image-provider condition met
+deployment.apps/kafka condition met
+deployment.apps/load-generator condition met
+deployment.apps/opamp-server condition met
+deployment.apps/payment condition met
+deployment.apps/product-catalog condition met
+deployment.apps/quote condition met
+deployment.apps/recommendation condition met
+deployment.apps/shipping condition met
+deployment.apps/telemetry-docs condition met
+deployment.apps/valkey-cart condition met
+[14:59:41] Tạo cluster: 19 s | Nạp image: 3 s | Cài + sẵn sàng: 149 s | Tổng: 171 s
+[14:59:42] Registry cục bộ phục vụ 54 manifest khác nhau trong chu kỳ này (cần ~28)
+[14:59:42] RAM theo container (node kind):
+aftershock-control-plane	4.046GiB / 5.785GiB	78.41%
+kind-registry	30.86MiB / 5.785GiB	0.00%
+[14:59:44] RAM của máy:
+Tổng 15.9 GB, trống 2.9 GB
+[14:59:45] Ổ đĩa trong node kind:
+Filesystem      Size  Used Avail Use% Mounted on
+overlay        1007G   38G  919G   4% /
+/dev/sdd       1007G   38G  919G   4% /var
+[14:59:46] Chờ 180s để load generator tạo traffic...
+[15:02:52] Jaeger base=/jaeger/ui | services: {"services":["shipping","ad","recommendation","fraud-detection","payment","load-generator","frontend-web","flagd","accounting","image-provider","frontend","frontend-proxy","cart","currency","product-catalog","checkout","quote","email"]}
+[15:02:52] Operations của cart: {"operations":[{"name":"flagd.evaluation.v2.Service/EventStream","spanKind":"client"},{"name":"flagd.evaluation.v2.Service/ResolveBoolean","spanKind":"client"},{"name":"POST /oteldemo.CartService/GetCart","spanKind":"server"},{"name":"valkey-cart:6379","spanKind":"client"},{"name":"POST /oteldemo.CartService/AddItem","spanKind":"server"},{"name":"flagd.evaluation.v2.Service/ResolveFloat","spanKind":"client"},{"name":"POST /oteldemo.CartService/EmptyCart","spanKind":"server"},{"name":"POST","spanKind":"client"}]}
+[15:02:52] OK: Jaeger có operation EmptyCart của service cart
+[15:02:52] Audit log: 5.2M
+Deleting cluster "aftershock" ...
+Deleted nodes: ["aftershock-control-plane"]
+[15:03:05] Xoá cluster: 13 s | Một chu kỳ (chưa tính agent và cửa sổ oracle 5 phút): 195 s
+[15:03:05] Xong. Kết quả trong measure-20261213-144918.log
+EXIT=0
