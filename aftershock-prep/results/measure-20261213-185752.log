@@ -1,0 +1,30 @@
+[18:57:57] Số image: 28
+[18:58:12] Registry cục bộ: đẩy 0 image mới trong 8 s
+[18:58:12] Dung lượng Docker:
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          44        2         20.53GB   18.12GB (88%)
+Containers      4         1         4.469MB   4.448MB (99%)
+Local Volumes   10        4         9.557GB   775.1MB (8%)
+Build Cache     0         0         0B        0B
+[18:58:16] RAM cấp cho Docker: 5.8 GB, CPU: 16
+[18:58:16] ===== Chu kỳ 1/1 =====
+[19:00:55] Tạo cluster: 20 s | Nạp image: 3 s | Cài + sẵn sàng: 136 s | Tổng: 159 s
+[19:00:56] Registry cục bộ phục vụ 27/27 image (theo tag) trong chu kỳ này
+[19:00:56] RAM theo container (node kind):
+aftershock-control-plane	3.951GiB / 5.785GiB	102.91%
+kind-registry	31.1MiB / 5.785GiB	0.03%
+[19:00:57] RAM của máy:
+Tổng 15.9 GB, trống 0.9 GB
+[19:00:59] Ổ đĩa trong node kind:
+Filesystem      Size  Used Avail Use% Mounted on
+overlay        1007G   38G  919G   4% /
+/dev/sdd       1007G   38G  919G   4% /var
+[19:00:59] Chờ 180s để load generator tạo traffic...
+[19:04:00] Jaeger services: {"services":["checkout","frontend-proxy","frontend-web","recommendation","flagd","shipping","payment","cart","currency","ad","frontend","image-provider","product-catalog","load-generator","quote","email","fraud-detection","accounting"]}
+[19:04:00] Operations của cart: {"operations":[{"name":"flagd.evaluation.v2.Service/EventStream","spanKind":"client"},{"name":"POST /oteldemo.CartService/AddItem","spanKind":"server"},{"name":"POST /oteldemo.CartService/GetCart","spanKind":"server"},{"name":"valkey-cart:6379","spanKind":"client"},{"name":"flagd.evaluation.v2.Service/ResolveFloat","spanKind":"client"},{"name":"POST /oteldemo.CartService/EmptyCart","spanKind":"server"},{"name":"POST","spanKind":"client"},{"name":"flagd.evaluation.v2.Service/ResolveBoolean","spanKind":"client"}]}
+[19:04:00] OK: Jaeger có operation EmptyCart của service cart
+[19:04:01] Audit log: D:/AfterShock/aftershock-prep/results/audit-run1.log (5.3M)
+[19:04:15] Đã xoá cluster aftershock
+[19:04:15] Xoá cluster: 15 s | Một chu kỳ (chưa tính agent và cửa sổ oracle 5 phút): 179 s
+[19:04:15] Xong. Kết quả trong D:/AfterShock/aftershock-prep/results/measure-20261213-185752.log
+MEASURE_DONE

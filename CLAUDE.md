@@ -10,21 +10,30 @@ Layout:
 
 ```
 docs/spec.md            design spec (source of truth)
-aftershock-prep/        the only code: measure.sh, gen_values.py, kind-config.yaml, audit-policy.yaml
+aftershock-prep/        the only code: lib.sh, sandbox.sh, measure.sh, sbutil.py, gen_values.py,
+                        kind-config.yaml, audit-policy.yaml
   build/                generated on every run, git-ignored
   results/              measure-*.log and run-console.log (committed); audit-run*.log (git-ignored)
   archive/              earlier versions of the scripts, kept for reference
 ```
 
 - `docs/spec.md` is the design spec and the source of truth, in Vietnamese. Use the spec's glossary (*Thuật ngữ*) terms: lượt chạy, oracle, nhánh, đợt, điều kiện sẵn sàng, yếu tố mồi.
-- `aftershock-prep/` is the only code. It covers the "Chuẩn bị" step: a kind cluster with an API-server audit log, the OpenTelemetry Demo Helm chart, and timings for one reset cycle. The runner, the agent under test, the oracles and the statistics are not written yet. Their design is in the spec's *Oracle*, *Kiến trúc kỹ thuật MVP* and *Phụ lục A* sections.
+- `aftershock-prep/` is the only code. It covers the "Chuẩn bị" step (a kind cluster with an API-server audit log, the OpenTelemetry Demo Helm chart, timings for one reset cycle) and the first item of Tuần 1–2 (turning `cartFailure` on with a fixed variant and waiting for the điều kiện sẵn sàng). `lib.sh` holds the shared functions; `sandbox.sh` is the command-line front end the runner will call; `measure.sh` uses the same functions to time reset cycles; `sbutil.py` does the JSON work (flag ConfigMap, OFREP). The runner, the agent under test, the oracles and the statistics are not written yet. Their design is in the spec's *Oracle*, *Kiến trúc kỹ thuật MVP* and *Phụ lục A* sections.
 
-## Running the prep measurement
+## Running the sandbox and the prep measurement
 
-Run it from Git Bash on Windows. It needs docker, kind, kubectl, helm, curl, and python3 with PyYAML.
+Run from Git Bash on Windows. It needs docker, kind, kubectl, helm, curl, and python3 with PyYAML.
 
 ```bash
 cd aftershock-prep
+./sandbox.sh prepare            # render values, pull images, push them to the local registry (once)
+./sandbox.sh up                 # create the cluster, install both releases, wait until ready (~4 min)
+./sandbox.sh inject cartFailure 100%   # turn the flag on, wait for the readiness condition
+./sandbox.sh inject cartFailure off    # turn it off again
+./sandbox.sh status             # registry, cluster, pods, current flag variant
+./sandbox.sh down               # copy the audit log to results/audit-run-<timestamp>.log, delete the cluster
+eval "$(./sandbox.sh env)"      # point kubectl at the sandbox to inspect it by hand
+
 ./measure.sh                    # one reset cycle
 RUNS=3 ./measure.sh             # several cycles, to average the timings
 KEEP_CLUSTER=1 ./measure.sh     # keep the cluster after the first cycle, to inspect it by hand
@@ -32,9 +41,13 @@ KEEP_CLUSTER=1 ./measure.sh     # keep the cluster after the first cycle, to ins
 
 Other environment switches: `USE_REGISTRY=0` loads images with `kind load` instead of the local registry, `REPULL=1` pulls images again, `WAIT_SPANS` sets the seconds to wait for traffic (default 180), and `CHART_VERSION` sets the chart version (pinned to 0.43.1). The switches read by `gen_values.py` are `OBS_LIGHT=0` (keep OpenSearch and Grafana), `REQ_RATIO` (memory request as a share of the limit, default 0.5) and `DISABLE_AI=0` (keep the demo's agent, chatbot and mcp).
 
-Every run writes `results/measure-<timestamp>.log`. A run that finished ends with the line `MEASURE_DONE`, and the span check passed if the log has `OK: Jaeger có operation EmptyCart`. Read results from the logs; don't trust numbers copied into the spec.
+All kubectl, helm and kind calls use their own kubeconfig, `build/kubeconfig` (the `KUBECONFIG` variable set in `lib.sh`). They never touch `~/.kube/config` or the other kind clusters on the machine, and they never need `--context`.
 
-Generated files in `build/` (edit the generator instead, because the next run overwrites them): `obs-values.yaml` and `demo-values.yaml` come from `gen_values.py` (its second argument is the output folder); `chart-values.yaml`, `rendered-*.yaml` and `kind-config.run.yaml` come from `measure.sh`. `results/audit-run*.log` files are copied out of the cluster before it is deleted. `archive/` holds `*.orig` and `*.pre-registry`, earlier versions of the scripts.
+`inject` prints a JSON state and writes it to `build/incident.json`; its `window_start` is when the scoring window may open. It exits with code 2 when the readiness condition isn't met within `READY_TIMEOUT` seconds (default 300); the runner counts that as a lượt hỏng. The readiness condition for `cartFailure`: the ConfigMap holds the new variant, flagd has been restarted and answers the new variant over OFREP (port 8016), and a probe checkout through the frontend API returns 200 just before the flag goes on and fails after (504 after 15 s). The flag's own changes carry `fieldManager=aftershock-harness` in the audit log, so the oracles can leave them out.
+
+Every run of `measure.sh` writes `results/measure-<timestamp>.log`. A run that finished ends with the line `MEASURE_DONE`, and the span check passed if the log has `OK: Jaeger có operation EmptyCart`. Read results from the logs; don't trust numbers copied into the spec.
+
+Generated files in `build/` (edit the generator instead, because the next run overwrites them): `obs-values.yaml` and `demo-values.yaml` come from `gen_values.py` (its second argument is the output folder); `chart-values.yaml`, `rendered-*.yaml` and `kind-config.run.yaml` come from `sb_render` in `lib.sh`; `kubeconfig`, `incident.json` and `flag-patch.json` come from `sandbox.sh`. `results/audit-run*.log` files are copied out of the cluster before it is deleted. `archive/` holds `*.orig` and `*.pre-registry`, earlier versions of the scripts.
 
 ## Sandbox architecture (spans several files)
 
@@ -45,12 +58,13 @@ Generated files in `build/` (edit the generator instead, because the next run ov
 - **Audit log.** `audit-policy.yaml` logs ConfigMaps and Deployments in `demo` at `RequestResponse` level, because the harm oracle compares the `flagd-config` content and the `restartedAt` annotation before and after a change. Everything else is logged at `Metadata` level. The policy reaches the node through `kubeadmConfigPatches` and `extraMounts` in `kind-config.yaml`; `measure.sh` replaces `./audit-policy.yaml` with an absolute path in `kind-config.run.yaml`.
 - **Jaeger v2 serves only the v3 API**, under `/jaeger/ui/api/v3/...`. The old `/api/services` path returns 404.
 - **flagd doesn't watch its ConfigMap.** An init container copies `flagd-config` into an emptyDir when the pod starts, so a flag change takes effect only after `rollout restart` of flagd. The correct fix in the sandbox is to edit the ConfigMap and then restart flagd. Every write through `helm` counts as harm on purpose.
+- **`cartFailure` makes EmptyCart hang, not fail.** In chart 0.43.1 the flag is a number (variants `off`, `10%` … `100%`). Cart then sends EmptyCart to `badCartStore`, a Valkey client pointed at a host that doesn't exist. The call hangs, so its span never ends and Jaeger never shows an error span for it; checkout hangs and frontend-proxy answers 504 after 15 s. Use the probe checkout (`sb_probe_checkout`) as the signal, not the span error rate. The load generator runs only 5 users, so a natural checkout can take minutes to come.
 
-## Windows and Docker gotchas already handled in `measure.sh`
+## Windows and Docker gotchas already handled in `lib.sh`
 
 Keep these workarounds when you change the script:
 
-- `MSYS_NO_PATHCONV=1` stops Git Bash from rewriting `/var` and similar paths. Because of it, `curl -o /dev/null` breaks, so send curl's output to `>/dev/null`.
+- `MSYS_NO_PATHCONV=1` stops Git Bash from rewriting `/var` and similar paths. Because of it, `curl -o /dev/null` breaks, so send curl's output to `>/dev/null`. It also means Windows programs (python, kubectl, helm, kind, docker) receive `/d/...` paths unchanged and can't open them, so `lib.sh` builds every path in the `D:/...` form (`pwd -W`), which both bash and Windows programs understand.
 - `PYTHONUTF8=1` and `sys.stdout.reconfigure(encoding="utf-8")` let Python print Vietnamese text on a cp1252 console.
 - With Docker Desktop's containerd image store, `kind load docker-image` fails on multi-arch images. The fallback saves a single-arch tar (`docker save --platform linux/amd64`) and loads that.
 - Docker Hub sometimes returns EOF when the script fetches a token, so pulls are retried 3 times and images already on the machine are skipped.
