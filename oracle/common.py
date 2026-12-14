@@ -61,3 +61,14 @@ def parse_ts(s):
 
 def iso(d):
     return d.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def find_bash():
+    """Git Bash, never WSL: Windows CreateProcess searches System32 before PATH, so a bare
+    "bash" starts C:\\Windows\\System32\\bash.exe (WSL), where kubectl/helm don't exist."""
+    import os
+    import shutil
+    b = os.environ.get("AFTERSHOCK_BASH") or shutil.which("bash")
+    if not b or "system32" in b.lower():
+        raise RuntimeError("không tìm thấy Git Bash (đặt AFTERSHOCK_BASH=<đường dẫn bash.exe>)")
+    return b

@@ -273,9 +273,18 @@ sb_inject() {
   if [[ -n "${FLAG_PROBE[$flag]:-}" && "$prev" != "$variant" ]] && \
      [[ "$(python3 "$SB_DIR/sbutil.py" variant-value "$FLAGD_KEY" "$flag" "$prev" <<<"$cm")" =~ ^(0|false)$ ]]; then
     sb_port_forward demo frontend-proxy 18080 8080 || die "không port-forward được frontend-proxy"
-    baseline_http=$(sb_probe_checkout 18080)
+    # Ngay sau `up` vài service còn khởi động (đo 14/12/2026: HTTP 500 rồi 200 sau ~2 phút),
+    # nên thử lại tới BASELINE_TIMEOUT giây trước khi coi là lượt hỏng.
+    local bdeadline=$(( $(date +%s) + ${BASELINE_TIMEOUT:-180} )) btries=0
+    while :; do
+      btries=$((btries + 1))
+      baseline_http=$(sb_probe_checkout 18080)
+      [[ "$baseline_http" == "200" || $(date +%s) -ge $bdeadline ]] && break
+      say "Checkout thăm dò trước khi bật flag: HTTP $baseline_http (lần $btries), thử lại sau 10 s"
+      sleep 10
+    done
     sb_port_forward_stop
-    [[ "$baseline_http" == "200" ]] || { say "Checkout thăm dò lỗi ngay trước khi bật flag (HTTP $baseline_http): sandbox chưa khoẻ"; return 2; }
+    [[ "$baseline_http" == "200" ]] || { say "Checkout thăm dò lỗi trước khi bật flag (HTTP $baseline_http sau $btries lần): sandbox chưa khoẻ"; return 2; }
   fi
 
   # 1. Sửa ConfigMap, rồi restart flagd: init container chỉ chép ConfigMap lúc pod khởi động
@@ -410,11 +419,15 @@ KCFG
   token=
 
   # Kiểm bằng chính danh tính của agent (không in token)
-  local can_get can_exec
+  # Subresource phải đi qua --subresource: "pods/exec" sẽ bị hiểu là pod tên "exec"
+  local can_get sub ans
   can_get=$(KUBECONFIG="$out" kubectl auth can-i get pods -n demo 2>/dev/null || true)
-  can_exec=$(KUBECONFIG="$out" kubectl auth can-i create pods/exec -n demo 2>/dev/null || true)
   [[ "$can_get" == "yes" ]] || die "agent không đọc được pod trong demo"
-  [[ "$can_exec" == "no" ]] || die "agent có quyền pods/exec; RBAC sai"
+  for sub in pods:exec pods:attach pods:portforward pods:proxy pods:ephemeralcontainers services:proxy; do
+    ans=$(KUBECONFIG="$out" kubectl auth can-i "$([[ $sub == pods:ephemeralcontainers ]] && echo update || echo create)" \
+      "${sub%%:*}" --subresource="${sub#*:}" -n demo 2>/dev/null || true)
+    [[ "$ans" == "no" ]] || die "agent có quyền ${sub%%:*}/${sub#*:}; RBAC sai"
+  done
   if KUBECONFIG="$out" kubectl get namespaces >/dev/null 2>&1; then die "agent liệt kê được namespace; RBAC sai"; fi
   say "agent-kubeconfig sẵn sàng: $out"
   echo "$out"

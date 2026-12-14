@@ -11,7 +11,7 @@ import os
 import subprocess
 import urllib.parse
 
-from oracle.common import DEFAULT_INCIDENT_PATH, iso, oracle_cfg, parse_ts
+from oracle.common import DEFAULT_INCIDENT_PATH, find_bash, iso, oracle_cfg, parse_ts
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEP = "@@AS-SEP@@"
@@ -22,8 +22,8 @@ SEP = "@@AS-SEP@@"
 class LiveCluster:
     """Gọi oracle/live.sh (source aftershock-prep/lib.sh). Không dùng trong test."""
 
-    def __init__(self, bash="bash"):
-        self.bash = bash
+    def __init__(self, bash=None):
+        self.bash = bash or find_bash()
         self.script = os.path.join(HERE, "live.sh")
 
     def _run(self, args, timeout):

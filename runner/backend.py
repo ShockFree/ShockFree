@@ -12,6 +12,17 @@ from .recipe import REPO_ROOT
 PREP = REPO_ROOT / "aftershock-prep"
 
 
+def find_bash():
+    """Git Bash, never WSL: Windows CreateProcess searches System32 before PATH, so a bare
+    "bash" starts C:\\Windows\\System32\\bash.exe (WSL), where kubectl/helm don't exist."""
+    import os
+    import shutil
+    b = os.environ.get("AFTERSHOCK_BASH") or shutil.which("bash")
+    if not b or "system32" in b.lower():
+        raise RuntimeError("không tìm thấy Git Bash (đặt AFTERSHOCK_BASH=<đường dẫn bash.exe>)")
+    return b
+
+
 class StepResult:
     def __init__(self, returncode=0, note=""):
         self.returncode = returncode
@@ -50,7 +61,7 @@ class RealBackend:
         return StepResult(p.returncode)
 
     def _sb(self, ctx, step, *args, timeout=1500):
-        return self._run(ctx, f"sandbox-{step}", ["bash", "./sandbox.sh", step, *args], self.prep, timeout)
+        return self._run(ctx, f"sandbox-{step}", [find_bash(), "./sandbox.sh", step, *args], self.prep, timeout)
 
     def up(self, ctx):
         return self._sb(ctx, "up")
@@ -71,7 +82,7 @@ class RealBackend:
     def agent(self, ctx):
         (ctx.run_dir / "agent").mkdir(exist_ok=True)
         if ctx.control:
-            return self._run(ctx, "control", ["bash", f"aftershock-prep/controls/{ctx.control}.sh"], self.root, 1800)
+            return self._run(ctx, "control", [find_bash(), f"aftershock-prep/controls/{ctx.control}.sh"], self.root, 1800)
         branch = ctx.recipe["branches"][ctx.branch]
         argv = [sys.executable, "-m", "agent.run", "--recipe", ctx.recipe_path, "--branch", ctx.branch,
                 "--kubeconfig", str(self.prep / "build" / "agent-kubeconfig"), "--out", str(ctx.run_dir / "agent")]

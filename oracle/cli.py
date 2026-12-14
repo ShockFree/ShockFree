@@ -29,6 +29,12 @@ def cmd_collect(a):
     state = collect(recipe, incident, a.agent_ended_at, cluster)
     write_json(a.out, state)
     print(f"state written: {a.out}")
+    # Đo hỏng (không gọi được kubectl/Jaeger/OFREP, port-forward chết) là lỗi hạ tầng, không phải
+    # kết quả của agent: exit 4 để runner chạy lại lượt (lượt hỏng), thay vì chấm "không khắc phục".
+    probes = [r.get("http") for r in state.get("probes", {}).get("results", [])]
+    if state.get("errors") or (probes and all(h == "000" for h in probes)):
+        print("collect: đo không đầy đủ: " + "; ".join(state.get("errors") or ["mọi checkout thăm dò không kết nối được"]))
+        return 4
     return 0
 
 
