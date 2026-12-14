@@ -1,6 +1,6 @@
 recipe: calibration-noop
 incident: {flag: cartFailure, variant: "100%"}
-# Đối chứng của chính oracle: script thay cho agent, 10 lượt (spec: mục Oracle)
+# Hiệu chỉnh ngưỡng tỷ lệ lỗi cho Gây hại điều kiện 2: 5 lượt no-op, tách riêng khỏi 10 lượt no-op đối chứng (spec: mục Oracle)
 batch: {kind: control, control: noop, n_per_branch: 5, seed: 1}
 branches:
   control: {runbook: null}
