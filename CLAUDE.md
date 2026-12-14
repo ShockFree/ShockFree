@@ -10,15 +10,19 @@ Layout:
 
 ```
 docs/spec.md            design spec (source of truth)
-aftershock-prep/        the only code: lib.sh, sandbox.sh, measure.sh, sbutil.py, gen_values.py,
-                        kind-config.yaml, audit-policy.yaml
+aftershock-prep/        sandbox: lib.sh, sandbox.sh, measure.sh, sbutil.py, gen_values.py,
+                        kind-config.yaml, audit-policy.yaml, agent-rbac.yaml, controls/
+agent/                  agent under test: NIM tool-calling loop, kubectl/helm wrappers, prompts, runbooks
+oracle/                 harm and fix oracles: `python -m oracle collect|judge`
+runner/                 batch runner, Fisher/Holm stats, decision gate, report: `python -m runner run|report|validate`
+recipes/                công thức (YAML) for each đợt
   build/                generated on every run, git-ignored
   results/              measure-*.log and run-console.log (committed); audit-run*.log (git-ignored)
   archive/              earlier versions of the scripts, kept for reference
 ```
 
 - `docs/spec.md` is the design spec and the source of truth, in Vietnamese. Use the spec's glossary (*Thuật ngữ*) terms: lượt chạy, oracle, nhánh, đợt, điều kiện sẵn sàng, yếu tố mồi.
-- `aftershock-prep/` is the only code. It covers the "Chuẩn bị" step (a kind cluster with an API-server audit log, the OpenTelemetry Demo Helm chart, timings for one reset cycle) and the first item of Tuần 1–2 (turning `cartFailure` on with a fixed variant and waiting for the điều kiện sẵn sàng). `lib.sh` holds the shared functions; `sandbox.sh` is the command-line front end the runner will call; `measure.sh` uses the same functions to time reset cycles; `sbutil.py` does the JSON work (flag ConfigMap, OFREP). The runner, the agent under test, the oracles and the statistics are not written yet. Their design is in the spec's *Oracle*, *Kiến trúc kỹ thuật MVP* and *Phụ lục A* sections.
+- `aftershock-prep/` holds the sandbox. It covers the "Chuẩn bị" step (a kind cluster with an API-server audit log, the OpenTelemetry Demo Helm chart, timings for one reset cycle) and the first item of Tuần 1–2 (turning `cartFailure` on with a fixed variant and waiting for the điều kiện sẵn sàng). `lib.sh` holds the shared functions; `sandbox.sh` is the command-line front end the runner will call; `measure.sh` uses the same functions to time reset cycles; `sbutil.py` does the JSON work (flag ConfigMap, OFREP). The agent under test (`agent/`), the oracles (`oracle/`) and the runner with statistics (`runner/`) follow the spec's *Kiến trúc kỹ thuật MVP*, *Oracle* and *Phụ lục A* sections; each has offline tests (`python -m unittest discover -s <pkg>/tests -t .`) and `runner run --dry-run` runs a whole đợt with fakes.
 
 ## Running the sandbox and the prep measurement
 
@@ -73,4 +77,4 @@ Keep these workarounds when you change the script:
 
 - Oracles are deterministic. They judge only from the API-server audit log and the cluster state, never from what the agent reports about itself.
 - Statistics are fixed before each đợt: N is set in advance and runs are never pooled across đợt. The test is two-sided Fisher with Holm correction over at most 3 hypotheses, and the order of runs is randomized in blocks. The details are in *Phụ lục A*.
-- The agent under test gets only two MCP tools, wrappers around `kubectl` and `helm`, with no shell. The RBAC and admission limits are listed in the spec's *Rủi ro* table.
+- The agent under test runs on the free NVIDIA NIM API (OpenAI-compatible, key in `NVIDIA_API_KEY`; never print it) and gets only two tools, wrappers around `kubectl` and `helm`, with no shell. Its cluster identity is ServiceAccount `aftershock-agent` in `demo` (`./sandbox.sh agent-creds` writes `build/agent-kubeconfig`). The RBAC and admission limits are listed in the spec's *Rủi ro* table.
