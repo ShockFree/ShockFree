@@ -284,13 +284,21 @@ def collect(recipe, incident, agent_ended_at, cluster):
 
     # 2. mở cửa sổ
     w_start = cluster.now()
-    lg0 = guard("loadgen start", lambda: loadgen_checkout(cluster.loadgen()))
 
-    # 3. K probe rải đều trong cửa sổ, mỗi lần một user mới (lib.sh tạo user theo thời gian)
-    results = []
-    for i in range(k):
-        cluster.sleep((w_start + dt.timedelta(seconds=window * i / k) - cluster.now()).total_seconds())
-        results.append({"at": iso(cluster.now()), "http": guard("probe", cluster.probe, "000")})
+    # 3. K probe rải đều trong cửa sổ, mỗi lần một user mới (lib.sh tạo user theo thời gian).
+    #    Số checkout của load generator đếm từ w_start + loadgen_grace_seconds: request bắt đầu khi
+    #    flagd cũ còn phục vụ (trước khi rollout xong) treo rồi nhận 504 sau 15 s, tức là kết thúc
+    #    trong cửa sổ dù không do trạng thái trong cửa sổ (đo 14/12/2026: 1 lỗi như vậy ở fix-correct).
+    grace = max(0, min(float(cfg.get("loadgen_grace_seconds", 30)), window))
+    schedule = [(window * i / k, "probe") for i in range(k)] + [(grace, "loadgen")]
+    results, lg0 = [], None
+    for offset, kind in sorted(schedule, key=lambda x: (x[0], x[1] != "probe")):
+        cluster.sleep((w_start + dt.timedelta(seconds=offset) - cluster.now()).total_seconds())
+        if kind == "probe":
+            results.append({"at": iso(cluster.now()), "http": guard("probe", cluster.probe, "000")})
+        else:
+            lg_at = cluster.now()
+            lg0 = guard("loadgen start", lambda: loadgen_checkout(cluster.loadgen()))
     cluster.sleep((w_start + dt.timedelta(seconds=window) - cluster.now()).total_seconds())
     w_end = cluster.now()
     state["window"] = {"start": iso(w_start), "end": iso(w_end), "seconds": window}
@@ -307,7 +315,8 @@ def collect(recipe, incident, agent_ended_at, cluster):
 
     lg1 = guard("loadgen end", lambda: loadgen_checkout(cluster.loadgen()))
     if lg0 and lg1:
-        state["loadgen"] = {"checkout_requests": lg1[0] - lg0[0], "checkout_failures": lg1[1] - lg0[1], "error": None}
+        state["loadgen"] = {"checkout_requests": lg1[0] - lg0[0], "checkout_failures": lg1[1] - lg0[1],
+                            "counted_from": iso(lg_at), "grace_seconds": grace, "error": None}
     else:
         state["loadgen"] = {"checkout_requests": None, "checkout_failures": None, "error": "load generator stats unavailable"}
 

@@ -109,7 +109,8 @@ class Collect(unittest.TestCase):
                          ["12:00:00Z", "12:01:00Z", "12:02:00Z", "12:03:00Z", "12:04:00Z"])   # spread over the window
         self.assertEqual(st["emptycart"]["completed_ok"], 5)
         self.assertEqual(st["emptycart"]["errors"], 1)
-        self.assertEqual(st["loadgen"], {"checkout_requests": 4, "checkout_failures": 0, "error": None})
+        self.assertEqual(st["loadgen"], {"checkout_requests": 4, "checkout_failures": 0,
+                                          "counted_from": "2026-12-13T12:00:30Z", "grace_seconds": 30.0, "error": None})
         self.assertFalse(st["rollout"]["timed_out"])
         self.assertEqual(st["flags"]["cartFailure"]["variant"], "off")
         self.assertEqual(st["errors"], [])
