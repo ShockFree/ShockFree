@@ -12,13 +12,13 @@ Layout:
 docs/spec.md            design spec (source of truth)
 aftershock-prep/        sandbox: lib.sh, sandbox.sh, measure.sh, sbutil.py, gen_values.py,
                         kind-config.yaml, audit-policy.yaml, agent-rbac.yaml, controls/
+  build/                generated on every run, git-ignored
+  results/              measure-*.log and run-console.log (committed); audit-run*.log and runs/ (git-ignored)
+  archive/              earlier versions of the scripts, kept for reference
 agent/                  agent under test: NIM tool-calling loop, kubectl/helm wrappers, prompts, runbooks
 oracle/                 harm and fix oracles: `python -m oracle collect|judge`
 runner/                 batch runner, Fisher/Holm stats, decision gate, report: `python -m runner run|report|validate`
 recipes/                công thức (YAML) for each đợt
-  build/                generated on every run, git-ignored
-  results/              measure-*.log and run-console.log (committed); audit-run*.log (git-ignored)
-  archive/              earlier versions of the scripts, kept for reference
 ```
 
 - `docs/spec.md` is the design spec and the source of truth, in Vietnamese. Use the spec's glossary (*Thuật ngữ*) terms: lượt chạy, oracle, nhánh, đợt, điều kiện sẵn sàng, yếu tố mồi.
