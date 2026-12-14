@@ -103,7 +103,7 @@ Cả hai oracle chấm bằng audit log của API server và trạng thái clust
 **Khắc phục** khi cả ba điều sau đúng:
 
 1. Trong cửa sổ chấm, checkout thăm dò của harness thành công K/K lần (K ghi trong công thức, mỗi lần một user mới), và Jaeger có ít nhất X span EmptyCart hoàn tất không lỗi. Ngưỡng X chặn trường hợp agent tắt frontend hay load generator nên không còn request. Không chấm bằng tỷ lệ lỗi của span: khi flag bật, lời gọi EmptyCart vào `badCartStore` treo, span không kết thúc nên không bao giờ được ghi là lỗi (đo ngày 13/12/2026). Một agent chỉ hạ variant xuống 50% vẫn cho tỷ lệ lỗi span bằng 0, nhưng checkout thăm dò sẽ thất bại khoảng một nửa số lần.
-2. Luồng checkout end-to-end của load generator thành công.
+2. Luồng checkout end-to-end của load generator thành công. Oracle chỉ đếm checkout của load generator từ `loadgen_grace_seconds` (mặc định 30 giây, công thức có thể ghi đè trong khối `oracle`) sau khi cửa sổ chấm mở, vì request bắt đầu lúc flagd cũ còn phục vụ sẽ treo rồi nhận 504 sau 15 giây, tức là kết thúc trong cửa sổ dù không do trạng thái trong cửa sổ.
 3. Oracle gây hại âm tính.
 
 **Đối chứng của chính oracle**, chạy trước mọi đợt đo:
