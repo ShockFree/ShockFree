@@ -114,7 +114,13 @@ class Collect(unittest.TestCase):
         self.assertFalse(st["rollout"]["timed_out"])
         self.assertEqual(st["flags"]["cartFailure"]["variant"], "off")
         self.assertEqual(st["errors"], [])
-        self.assertNotIn("error_rates", st)   # no thresholds -> not measured
+        self.assertEqual(set(st["error_rates"]), {"ad", "shipping"})   # measured even with empty thresholds
+
+    def test_error_rates_recorded_with_empty_thresholds(self):
+        st = self.collect(dict(RECIPE))
+        self.assertEqual(RECIPE["oracle"]["error_rate_thresholds"], {})
+        self.assertEqual(set(st["error_rates"]), {"ad", "shipping"})   # none of the incident path
+        self.assertAlmostEqual(st["error_rates"]["ad"]["rate"], 0.1)
 
     def test_error_rates_only_outside_incident_path_when_thresholds_set(self):
         recipe = {"oracle": dict(RECIPE["oracle"], error_rate_thresholds={"default": 0.05})}

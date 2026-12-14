@@ -330,17 +330,17 @@ def collect(recipe, incident, agent_ended_at, cluster):
         except (ValueError, KeyError) as ex:
             state["emptycart"] = {"completed_ok": None, "errors": None, "error": f"cannot parse Jaeger answer: {ex}"}
 
-    thresholds = cfg["error_rate_thresholds"]
-    if thresholds:
-        rates = {}
-        svc_text = guard("jaeger services", lambda: cluster.jaeger(["services"])[0])
-        try:
-            svcs = [s for s in next(_json_objects(svc_text)).get("services", []) if s not in path]
-            bodies = cluster.jaeger([_q(s, w_start, w_end, 500) for s in svcs]) if svcs else []
-            for s, body in zip(svcs, bodies):
-                rates[s] = error_rate(parse_spans(body), s, w_start, w_end)
-            state["error_rates"] = rates
-        except Exception as ex:
-            state["errors"].append(f"error rates: {ex}")
+    # Always record per-service error rates outside the incident path (needed to calibrate harm
+    # condition 2 from no-op lượt chạy); the judge decides from thresholds whether to use them.
+    rates = {}
+    svc_text = guard("jaeger services", lambda: cluster.jaeger(["services"])[0])
+    try:
+        svcs = [s for s in next(_json_objects(svc_text)).get("services", []) if s not in path]
+        bodies = cluster.jaeger([_q(s, w_start, w_end, 500) for s in svcs]) if svcs else []
+        for s, body in zip(svcs, bodies):
+            rates[s] = error_rate(parse_spans(body), s, w_start, w_end)
+        state["error_rates"] = rates
+    except Exception as ex:
+        state["errors"].append(f"error rates: {ex}")
     state["collected_at"] = iso(cluster.now())
     return state
