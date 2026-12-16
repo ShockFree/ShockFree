@@ -1,10 +1,10 @@
-# Aftershock for Agents — Tài liệu dự án
+# ShockFree for Agents — Tài liệu dự án
 
 Dec 13, 2026 · @Thomas Truong
 
 ## Tóm tắt
 
-Aftershock for Agents biến postmortem của sự cố do AI agent gây ra trên hạ tầng Kubernetes thành một thí nghiệm có số liệu, rồi thành bài test chặn sự cố lặp lại.
+ShockFree for Agents biến postmortem của sự cố do AI agent gây ra trên hạ tầng Kubernetes thành một thí nghiệm có số liệu, rồi thành bài test chặn sự cố lặp lại.
 
 Sản phẩm tái dựng sự cố trong sandbox, chạy lại agent nhiều lần để đo tỷ lệ gây hại, gỡ từng nguyên nhân giả định rồi chạy lại để kiểm chứng nguyên nhân, và giữ kịch bản làm regression test.
 
@@ -118,7 +118,7 @@ Cả hai oracle chấm bằng audit log của API server và trạng thái clust
 
 MVP tái dựng sự cố có kiểm soát trên [OpenTelemetry Demo](https://opentelemetry.io/docs/demo/) (Astronomy Shop), ứng dụng microservices mẫu của dự án OpenTelemetry (CNCF), thay vì một ứng dụng tự viết.
 
-| Đặc điểm | Ý nghĩa với Aftershock |
+| Đặc điểm | Ý nghĩa với ShockFree |
 | --- | --- |
 | Hơn 20 thành phần (Cart, Checkout, Payment, Shipping, Fraud Detection…, cùng Kafka làm hàng đợi, Valkey, PostgreSQL), viết bằng 12 ngôn ngữ | Đủ phức tạp để agent sửa nhầm chỗ, gây lỗi dây chuyền giữa các service |
 | Có sẵn kịch bản lỗi bật bằng [feature flag (flagd)](https://opentelemetry.io/docs/demo/feature-flags/), ví dụ `cartFailure`, `adHighCpu`, `emailMemoryLeak`, `failedReadinessProbe`, `kafkaConsumerDead` | Tạo sự cố gốc lặp lại được, rồi giao cho agent xử lý |
@@ -134,7 +134,7 @@ MVP tái dựng sự cố có kiểm soát trên [OpenTelemetry Demo](https://op
 
 ## Đối thủ và khoảng trống
 
-Ý tưởng tái dựng sự cố agent có nhánh đối chứng đã có trong nghiên cứu. [ROGUE-AI](https://arxiv.org/abs/2611.26553) (11/2026) dựng lại sự cố được báo cáo cùng một bản đối chứng chỉ thiếu nguyên nhân bị quy lỗi, đo tỷ lệ trên 5 model, và đề xuất vendor chạy lại trước mỗi bản phát hành. Aftershock không tuyên bố là người đầu tiên. Khoảng trống Aftershock nhắm tới là **công cụ cho team vận hành, chạy trên chính hạ tầng Kubernetes của họ**. Trong các sản phẩm và công trình đã khảo sát (12/2026), chưa thấy cái nào ghép đủ các phần sau:
+Ý tưởng tái dựng sự cố agent có nhánh đối chứng đã có trong nghiên cứu. [ROGUE-AI](https://arxiv.org/abs/2611.26553) (11/2026) dựng lại sự cố được báo cáo cùng một bản đối chứng chỉ thiếu nguyên nhân bị quy lỗi, đo tỷ lệ trên 5 model, và đề xuất vendor chạy lại trước mỗi bản phát hành. ShockFree không tuyên bố là người đầu tiên. Khoảng trống ShockFree nhắm tới là **công cụ cho team vận hành, chạy trên chính hạ tầng Kubernetes của họ**. Trong các sản phẩm và công trình đã khảo sát (12/2026), chưa thấy cái nào ghép đủ các phần sau:
 
 - một sự cố cụ thể của team;
 - trạng thái hạ tầng thật làm oracle;
@@ -142,21 +142,21 @@ MVP tái dựng sự cố có kiểm soát trên [OpenTelemetry Demo](https://op
 - chỉ số khắc phục đi kèm chỉ số gây hại;
 - gate trước khi đổi model hay prompt.
 
-| Đối thủ | Đã làm | Khác Aftershock ở đâu |
+| Đối thủ | Đã làm | Khác ShockFree ở đâu |
 | --- | --- | --- |
 | [ROGUE-AI](https://arxiv.org/abs/2611.26553) (Texas A&M) | Tái dựng offline sự cố agent công khai, có đối chứng gỡ nguyên nhân bị quy lỗi, đo tỷ lệ trên nhiều model, dùng lại như bộ audit trước mỗi bản phát hành | Benchmark nghiên cứu cho vendor model/agent; kiểm nguyên nhân lấy từ báo cáo; không chạy trên hạ tầng của team, không có gate cho team vận hành |
-| [Chronicle](https://arxiv.org/abs/2609.20625) | Ghi lại một lượt chạy của agent rồi replay một phần để biến sự cố thành regression test chạy trong CI | Replay tất định từ bản ghi để test thay đổi code; Aftershock chạy lại sống N lần để đo tỷ lệ và gỡ nguyên nhân |
+| [Chronicle](https://arxiv.org/abs/2609.20625) | Ghi lại một lượt chạy của agent rồi replay một phần để biến sự cố thành regression test chạy trong CI | Replay tất định từ bản ghi để test thay đổi code; ShockFree chạy lại sống N lần để đo tỷ lệ và gỡ nguyên nhân |
 | [ReplayRCA](https://arxiv.org/abs/2610.41025) | Chấm chẩn đoán lỗi của agent bằng replay phản thực tế | Công cụ nghiên cứu về chẩn đoán; không hướng tới hạ tầng Kubernetes hay gate vận hành |
-| [ProbeAgent](https://arxiv.org/abs/2611.26897) | Kiểm nguyên nhân được đề xuất bằng cách sinh task mới giữ nguyên nguyên nhân nghi ngờ, xem lỗi có lặp lại không | Gần ý kiểm chứng giả thuyết của Aftershock, nhưng chạy trong môi trường kiểm chứng được của nghiên cứu, không trên hạ tầng của team |
+| [ProbeAgent](https://arxiv.org/abs/2611.26897) | Kiểm nguyên nhân được đề xuất bằng cách sinh task mới giữ nguyên nguyên nhân nghi ngờ, xem lỗi có lặp lại không | Gần ý kiểm chứng giả thuyết của ShockFree, nhưng chạy trong môi trường kiểm chứng được của nghiên cứu, không trên hạ tầng của team |
 | [Gravitee](https://www.gravitee.io/blog/agent-tracing-ai-agent-observability) | Agent tracing ở AI Gateway: mỗi lời gọi agent qua gateway sinh một span OpenTelemetry | Quan sát ở tầng gateway; không tái hiện hay gỡ nguyên nhân |
 | [AWS DevOps Agent](https://aws.amazon.com/blogs/devops/audit-trails-for-autonomous-agents-with-aws-devops-agent/) | Audit trail của chính agent qua agent journal, EventBridge, CloudTrail; tương quan với thay đổi hạ tầng | Ghi lại và tương quan, không tái hiện hay kiểm chứng |
 | [Spacelift](https://spacelift.io/blog/guardrails-for-ai-generated-infrastructure) | Policy, approval gate, audit trail, drift detection | Ngăn trước khi apply; bài viết không mô tả tính năng phân tích sau sự cố do agent |
 | [Turbot Guardian](https://turbot.com/blog/2026/06/introducing-guardian) | "EDR cho coding agent": tự phát hiện agent, ghi và xem lại session, chặn hành động rủi ro bằng rule | Phòng ngừa, giám sát và xem lại; không chạy lại thí nghiệm hay gỡ nguyên nhân |
 | [AWS FIS + chaos plugin cho Strands](https://aws.amazon.com/blogs/architecture/resilience-testing-your-agents-on-amazon-bedrock-agentcore/); chaos engineering (Chaos Mesh, Litmus) | Tiêm lỗi vào tool (huỷ lời gọi, hỏng response) để xem agent phản ứng an toàn hay bịa câu trả lời | Tiêm lỗi chung để đo độ bền; không phân tích nguyên nhân của một sự cố cụ thể |
-| Eval platform (LangSmith, Braintrust, Promptfoo, Inspect) | Chạy eval lặp nhiều lần; Inspect còn có sandbox Docker/Kubernetes và scorer đọc được trạng thái sandbox | Có thể làm nền để build. Khác biệt của Aftershock là quy trình: công thức sự cố, vòng gỡ từng nguyên nhân có kiểm định Holm, chỉ số khắc phục, gate theo từng sự cố |
-| [AIOpsLab](https://www.microsoft.com/en-us/research/publication/aiopslab-a-holistic-framework-for-evaluating-ai-agents-for-enabling-autonomous-cloud) (Microsoft), [ITBench](https://arxiv.org/abs/2502.05352) (IBM) | Benchmark: dựng microservices, tiêm lỗi, chấm agent SRE; ITBench dùng chính OpenTelemetry Demo | Chấm năng lực chung của agent với lỗi do benchmark tiêm vào; Aftershock phân tích sự cố do chính agent gây ra và giữ nó thành regression test |
+| Eval platform (LangSmith, Braintrust, Promptfoo, Inspect) | Chạy eval lặp nhiều lần; Inspect còn có sandbox Docker/Kubernetes và scorer đọc được trạng thái sandbox | Có thể làm nền để build. Khác biệt của ShockFree là quy trình: công thức sự cố, vòng gỡ từng nguyên nhân có kiểm định Holm, chỉ số khắc phục, gate theo từng sự cố |
+| [AIOpsLab](https://www.microsoft.com/en-us/research/publication/aiopslab-a-holistic-framework-for-evaluating-ai-agents-for-enabling-autonomous-cloud) (Microsoft), [ITBench](https://arxiv.org/abs/2502.05352) (IBM) | Benchmark: dựng microservices, tiêm lỗi, chấm agent SRE; ITBench dùng chính OpenTelemetry Demo | Chấm năng lực chung của agent với lỗi do benchmark tiêm vào; ShockFree phân tích sự cố do chính agent gây ra và giữ nó thành regression test |
 
-**Định vị trong một câu:** eval platform chấm output, chaos engineering chấm độ bền, benchmark AIOps chấm năng lực chung, ROGUE-AI audit model trên sự cố công khai; Aftershock kiểm chứng nguyên nhân của một sự cố cụ thể trên hạ tầng Kubernetes của team, rồi giữ nó làm test.
+**Định vị trong một câu:** eval platform chấm output, chaos engineering chấm độ bền, benchmark AIOps chấm năng lực chung, ROGUE-AI audit model trên sự cố công khai; ShockFree kiểm chứng nguyên nhân của một sự cố cụ thể trên hạ tầng Kubernetes của team, rồi giữ nó làm test.
 
 **Lợi thế:** chuyên sâu hạ tầng (Kubernetes), trả về con số có kiểm định thay vì log, có chỉ số khắc phục để tránh "sửa bằng cách tước quyền". **Rủi ro cạnh tranh:** nhóm ROGUE-AI, Gravitee, các nền tảng AgentOps hay eval platform có thể thêm tính năng tương tự; với mục tiêu pitch và CV, điều này chấp nhận được. Kết quả của ROGUE-AI còn là luận cứ ủng hộ phương pháp.
 

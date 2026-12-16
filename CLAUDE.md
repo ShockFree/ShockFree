@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Aftershock for Agents is at the pre-MVP stage. It replays a Kubernetes incident caused by an AI agent many times in a sandbox, measures the harm rate and the fix rate, removes one suspected cause at a time to test it, and keeps the scenario as a regression gate.
+ShockFree for Agents is at the pre-MVP stage. It replays a Kubernetes incident caused by an AI agent many times in a sandbox, measures the harm rate and the fix rate, removes one suspected cause at a time to test it, and keeps the scenario as a regression gate.
 
 Layout:
 
