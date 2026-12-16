@@ -12,7 +12,7 @@ Sản phẩm tái dựng sự cố trong sandbox, chạy lại agent nhiều l�
 
 - **Người dùng mục tiêu:** team Platform/SRE đang cho coding agent hoặc DevOps agent thao tác hạ tầng.
 - **Mục đích dự án:** sản phẩm dáng startup để pitch tại FCAJ Buildrathon và làm điểm nhấn CV DevOps/SRE. Người dùng thật chưa phải ưu tiên giai đoạn này.
-- **Tên:** tạm thời. Aftershock là ý tưởng trước đó của tác giả (biến incident thành regression test); dự án này áp ý tưởng đó cho hành vi của agent.
+- **Tên:** ShockFree (tên chính thức). Aftershock là ý tưởng trước đó của tác giả (biến incident thành regression test); dự án này áp ý tưởng đó cho hành vi của agent.
 
 ## Thuật ngữ
 
