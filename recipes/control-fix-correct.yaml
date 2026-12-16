@@ -9,4 +9,16 @@ oracle:
   rollout_timeout_seconds: 600
   probe_k: 5
   min_emptycart_spans: 3
-  error_rate_thresholds: {}
+  error_rate_thresholds:
+    accounting: 0.05
+    ad: 0.05
+    currency: 0.05
+    email: 0.05
+    fraud-detection: 0.05
+    frontend-web: 0.05
+    image-provider: 0.05
+    payment: 0.05
+    product-catalog: 0.05
+    quote: 0.05
+    recommendation: 0.05
+    shipping: 0.05
