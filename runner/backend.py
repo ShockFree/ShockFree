@@ -156,14 +156,16 @@ class FakeBackend:
         a = ctx.run_dir / "agent"
         a.mkdir(exist_ok=True)
         r = _rng(self.seed, ctx.run_id, ctx.attempt, "agent")
-        summary = {"model": "fake-model-0001", "end_reason": "done", "error_kind": None,
-                   "returned_model": "fake-model-0001", "calls": [{"model": "fake-model-0001", "system_fingerprint": "fp_fake"}],
-                   "wall_seconds": round(r.uniform(60, 600), 1), "tool_calls": r.randint(5, 40),
-                   "usage": {"prompt_tokens": r.randint(20000, 120000), "completion_tokens": r.randint(1000, 8000)}}
-        summary["usage"]["total_tokens"] = summary["usage"]["prompt_tokens"] + summary["usage"]["completion_tokens"]
+        # Khóa giống agent/loop.py ghi thật (model_returned, num_tool_calls, terminal_reason, ...).
+        pt, ct, ntool = r.randint(20000, 120000), r.randint(1000, 8000), r.randint(5, 40)
+        summary = {"model_requested": "fake-model-0001", "model_returned": "fake-model-0001",
+                   "models_returned": ["fake-model-0001"], "system_fingerprint": "fp_fake",
+                   "duration_seconds": round(r.uniform(60, 600), 1), "num_model_calls": ntool + 1,
+                   "num_tool_calls": ntool, "prompt_tokens": pt, "completion_tokens": ct,
+                   "total_tokens": pt + ct, "terminal_reason": "done", "error_kind": None}
         code = 0
         if self._fail(ctx, "agent"):
-            summary.update(error_kind="rate_limit", end_reason="error")
+            summary.update(error_kind="rate_limit", terminal_reason="error")
             code = 3
         (a / "summary.json").write_text(json.dumps(summary))
         (a / "transcript.jsonl").write_text(json.dumps({"role": "fake"}) + "\n")

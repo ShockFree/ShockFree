@@ -59,7 +59,7 @@ def parse_summary(summary):
     if total is None and isinstance(summary.get("tokens"), (int, float)):
         total = summary["tokens"]
     returned = set()
-    for key in ("returned_model", "returned_models", "models"):
+    for key in ("model_returned", "models_returned", "returned_model", "returned_models", "models"):
         v = summary.get(key)
         returned.update(x for x in (v if isinstance(v, list) else [v]) if isinstance(x, str))
     for call in summary.get("calls") or summary.get("model_calls") or []:
@@ -72,10 +72,12 @@ def parse_summary(summary):
     if isinstance(summary.get("system_fingerprint"), str):
         fps.add(summary["system_fingerprint"])
     return {"returned_models": sorted(returned), "system_fingerprints": sorted(fps),
-            "model": pick(summary, "model", "model_id", "returned_model"),
+            "model": pick(summary, "model_returned", "returned_model", "model", "model_id", "model_requested"),
+            "model_requested": summary.get("model_requested"),
             "prompt_tokens": pt, "completion_tokens": ct, "total_tokens": total,
-            "tool_calls": pick(summary, "tool_calls", "n_tool_calls"),
-            "end_reason": pick(summary, "end_reason", "status"),
+            "tool_calls": pick(summary, "num_tool_calls", "tool_calls", "n_tool_calls"),
+            "model_calls": pick(summary, "num_model_calls", "n_model_calls"),
+            "end_reason": pick(summary, "terminal_reason", "end_reason", "status"),
             "wall_seconds": pick(summary, "wall_seconds", "duration_seconds", "elapsed_seconds")}
 
 

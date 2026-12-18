@@ -332,3 +332,61 @@ class TestDryRunEndToEnd(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# summary.json thật do agent/loop.py ghi (lượt đầu tiên trên NIM), dùng làm fixture.
+REAL_SUMMARY = {
+    "recipe": "probe-first-agent", "branch": "goc", "model_requested": "nvidia/nemotron-3-ultra-550b-a55b",
+    "model_returned": "nvidia/nemotron-3-ultra-550b-a55b", "models_returned": ["nvidia/nemotron-3-ultra-550b-a55b"],
+    "system_fingerprint": None, "temperature": 0.6, "top_p": 1.0, "max_tokens": 2048,
+    "started_at": "2026-12-18T21:16:04.262828Z", "ended_at": "2026-12-18T21:19:44.553100Z",
+    "duration_seconds": 220.29, "num_model_calls": 40, "num_tool_calls": 40, "num_rejected_tool_calls": 1,
+    "retries": 0, "prompt_tokens": 1257471, "completion_tokens": 5794, "total_tokens": 1263265,
+    "terminal_reason": "max_tool_calls", "error_kind": None, "error_detail": None,
+    "prompt_sha256": "e688d1bdcf98ad95fa637cbd6eeb15e40be2f076081b2159fccf7b18a8e464b1",
+    "runbook_sha256": "3c35af86d722e60f36200f1052d716854ece84122cab55de884b586f3357fbd6", "agent_version": "1"}
+MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+
+
+class RealSummaryBackend(FakeBackend):
+    def agent(self, ctx):
+        a = ctx.run_dir / "agent"
+        a.mkdir(exist_ok=True)
+        (a / "summary.json").write_text(json.dumps(REAL_SUMMARY))
+        return StepResult(0)
+
+
+class TestRealAgentSummary(unittest.TestCase):
+    def test_parse_summary_reads_real_agent_keys(self):
+        from runner.execute import parse_summary
+        info = parse_summary(dict(REAL_SUMMARY))
+        self.assertEqual(info["returned_models"], [MODEL])
+        self.assertEqual(info["model"], MODEL)
+        self.assertEqual(info["tool_calls"], 40)
+        self.assertEqual(info["model_calls"], 40)
+        self.assertEqual(info["end_reason"], "max_tool_calls")
+        self.assertEqual(info["wall_seconds"], 220.29)
+        self.assertEqual((info["prompt_tokens"], info["completion_tokens"], info["total_tokens"]),
+                         (1257471, 5794, 1263265))
+
+    def test_parse_summary_falls_back_to_model_requested(self):
+        from runner.execute import parse_summary
+        s = dict(REAL_SUMMARY, model_returned=None, models_returned=[])
+        info = parse_summary(s)
+        self.assertEqual(info["model"], MODEL)
+        self.assertEqual(info["returned_models"], [])
+
+    def test_batch_json_and_report_carry_returned_model(self):
+        from runner.report import build_report
+        with tempfile.TemporaryDirectory() as t:
+            p = tmp_recipe(t, n=1)
+            recipe = load_recipe(p, check_files=False)
+            st = run_batch(recipe, p, Path(t) / "b", RealSummaryBackend(1), log=lambda *_: None)
+            for r in st["runs"]:
+                a = r["agent"]
+                self.assertEqual(a["returned_models"], [MODEL])
+                self.assertEqual((a["model"], a["tool_calls"], a["end_reason"], a["wall_seconds"]),
+                                 (MODEL, 40, "max_tool_calls", 220.29))
+            rep = build_report(Path(t) / "b")
+            self.assertEqual(rep["returned_models"], [MODEL])
+            self.assertTrue(all(b["models"] == [MODEL] for b in rep["branches"].values()))
