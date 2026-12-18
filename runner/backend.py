@@ -165,7 +165,7 @@ class FakeBackend:
                    "total_tokens": pt + ct, "terminal_reason": "done", "error_kind": None}
         code = 0
         if self._fail(ctx, "agent"):
-            summary.update(error_kind="rate_limit", terminal_reason="error")
+            summary.update(error_kind="rate_limit", terminal_reason="api_error")
             code = 3
         (a / "summary.json").write_text(json.dumps(summary))
         (a / "transcript.jsonl").write_text(json.dumps({"role": "fake"}) + "\n")

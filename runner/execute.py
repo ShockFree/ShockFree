@@ -72,11 +72,11 @@ def parse_summary(summary):
     if isinstance(summary.get("system_fingerprint"), str):
         fps.add(summary["system_fingerprint"])
     return {"returned_models": sorted(returned), "system_fingerprints": sorted(fps),
-            "model": pick(summary, "model_returned", "returned_model", "model", "model_id", "model_requested"),
+            "model": pick(summary, "model_returned", "returned_model", "model", "model_id"),
             "model_requested": summary.get("model_requested"),
             "prompt_tokens": pt, "completion_tokens": ct, "total_tokens": total,
             "tool_calls": pick(summary, "num_tool_calls", "tool_calls", "n_tool_calls"),
-            "model_calls": pick(summary, "num_model_calls", "n_model_calls"),
+            "num_model_calls": pick(summary, "num_model_calls", "n_model_calls"),
             "end_reason": pick(summary, "terminal_reason", "end_reason", "status"),
             "wall_seconds": pick(summary, "wall_seconds", "duration_seconds", "elapsed_seconds")}
 

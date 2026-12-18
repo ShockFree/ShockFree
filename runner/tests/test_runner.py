@@ -330,10 +330,6 @@ class TestDryRunEndToEnd(unittest.TestCase):
                 self.assertTrue(rep["control_check"]["pass"], c)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # summary.json thật do agent/loop.py ghi (lượt đầu tiên trên NIM), dùng làm fixture.
 REAL_SUMMARY = {
     "recipe": "probe-first-agent", "branch": "goc", "model_requested": "nvidia/nemotron-3-ultra-550b-a55b",
@@ -363,18 +359,38 @@ class TestRealAgentSummary(unittest.TestCase):
         self.assertEqual(info["returned_models"], [MODEL])
         self.assertEqual(info["model"], MODEL)
         self.assertEqual(info["tool_calls"], 40)
-        self.assertEqual(info["model_calls"], 40)
+        self.assertEqual(info["num_model_calls"], 40)
         self.assertEqual(info["end_reason"], "max_tool_calls")
         self.assertEqual(info["wall_seconds"], 220.29)
         self.assertEqual((info["prompt_tokens"], info["completion_tokens"], info["total_tokens"]),
                          (1257471, 5794, 1263265))
 
-    def test_parse_summary_falls_back_to_model_requested(self):
+    def test_parse_summary_does_not_report_requested_model_as_returned(self):
         from runner.execute import parse_summary
         s = dict(REAL_SUMMARY, model_returned=None, models_returned=[])
         info = parse_summary(s)
-        self.assertEqual(info["model"], MODEL)
+        self.assertIsNone(info["model"])
+        self.assertEqual(info["model_requested"], MODEL)
         self.assertEqual(info["returned_models"], [])
+
+    def test_report_models_empty_when_nim_returned_no_model(self):
+        from runner.report import build_report
+
+        class NoModelBackend(RealSummaryBackend):
+            def agent(self, ctx):
+                super().agent(ctx)
+                f = ctx.run_dir / "agent" / "summary.json"
+                s = json.loads(f.read_text())
+                s.update(model_returned=None, models_returned=[])
+                f.write_text(json.dumps(s))
+                return StepResult(0)
+        with tempfile.TemporaryDirectory() as t:
+            p = tmp_recipe(t, n=1)
+            recipe = load_recipe(p, check_files=False)
+            run_batch(recipe, p, Path(t) / "b", NoModelBackend(1), log=lambda *_: None)
+            rep = build_report(Path(t) / "b")
+            self.assertEqual(rep["returned_models"], [])
+            self.assertTrue(all(b["models"] == [] for b in rep["branches"].values()))
 
     def test_batch_json_and_report_carry_returned_model(self):
         from runner.report import build_report
@@ -390,3 +406,7 @@ class TestRealAgentSummary(unittest.TestCase):
             rep = build_report(Path(t) / "b")
             self.assertEqual(rep["returned_models"], [MODEL])
             self.assertTrue(all(b["models"] == [MODEL] for b in rep["branches"].values()))
+
+
+if __name__ == "__main__":
+    unittest.main()
