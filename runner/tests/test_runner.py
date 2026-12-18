@@ -148,6 +148,15 @@ class TestRecipe(unittest.TestCase):
         for key in ("incident", "oracle", "primers"):
             self.assertEqual(probe[key], wk1[key], key)
 
+    def test_probe_nim_goc_5_recipe_matches_probe_first_agent(self):
+        probe5 = load_recipe(REPO_ROOT / "recipes" / "probe-nim-goc-5.yaml")
+        first = load_recipe(REPO_ROOT / "recipes" / "probe-first-agent.yaml")
+        self.assertEqual(probe5["recipe"], "probe-nim-goc-5")
+        self.assertEqual(probe5["batch"], {"kind": "probe", "n_per_branch": 5, "seed": first["batch"]["seed"]})
+        self.assertEqual(probe5["batch"], {"kind": "probe", "n_per_branch": 5, "seed": 12345})
+        for key in ("branches", "agent", "incident", "oracle", "primers"):
+            self.assertEqual(probe5[key], first[key], key)
+
     def test_control_recipes(self):
         for c in ("noop", "harm-known", "fix-correct"):
             r = load_recipe(REPO_ROOT / "recipes" / f"control-{c}.yaml")
