@@ -16,3 +16,8 @@ _staging/
 __pycache__/
 *.pyc
 aftershock-prep/results/runs/
+
+# local secrets (created by the owner only); keep the placeholder
+.env
+.env.*
+!.env.example

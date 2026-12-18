@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-from agent import loop, recipe
+from agent import envfile, loop, recipe
 
 KEY_ENV = "NVIDIA_API_KEY"
 
@@ -18,6 +18,7 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true",
                     help="validate recipe, prompts and runbook; print the first request; no network")
     a = ap.parse_args(argv)
+    envfile.load_env()  # fills KEY_ENV from <repo root>/.env only if unset
     try:
         cfg = recipe.load(a.recipe, a.branch)
     except recipe.RecipeError as e:
