@@ -221,7 +221,7 @@ class DryRunAndRecipe(unittest.TestCase):
 
     def test_missing_key_exits_3_with_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
-            r = self.recipe_file(tmp)
+            r = self.recipe_file(tmp, base_url="http://127.0.0.1:9/v1")  # unreachable: a regression can never reach NIM
             kc = os.path.join(tmp, "kc")
             open(kc, "w").write("x")
             saved = os.environ.pop(run.KEY_ENV, None)

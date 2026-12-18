@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from agent import envfile
+from agent.tests import REAL_REPO_ROOT
 
 DUMMY = "dummy-not-a-key-123"
 VAR = envfile.KEY_ENV
@@ -72,7 +73,7 @@ class EnvFileTests(unittest.TestCase):
         self.assertNotIn(DUMMY, out.getvalue() + err.getvalue())
 
     def test_default_root_is_repo_root_not_cwd(self):
-        self.assertTrue((envfile.REPO_ROOT / "agent" / "envfile.py").is_file())
+        self.assertTrue((REAL_REPO_ROOT / "agent" / "envfile.py").is_file())
 
 
 if __name__ == "__main__":
