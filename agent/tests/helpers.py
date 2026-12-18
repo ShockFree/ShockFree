@@ -37,7 +37,7 @@ def make_executor(stub, timeout=60, kubeconfig="/tmp/kc"):
     return Executor(kubeconfig, binaries=b, chart_path="/charts/c.tgz", timeout=timeout)
 
 
-def reply(content=None, calls=None, model="meta/llama-3.3-70b-instruct", usage=(100, 10), finish=None, fp=None):
+def reply(content=None, calls=None, model="nvidia/nemotron-3-ultra-550b-a55b", usage=(100, 10), finish=None, fp=None):
     msg = {"role": "assistant", "content": content}
     if calls:
         msg["tool_calls"] = [
@@ -96,7 +96,7 @@ class FakeServer:
 
 
 def make_cfg(base_url, **kw):
-    d = dict(recipe="t", branch="goc", base_url=base_url, model="meta/llama-3.3-70b-instruct",
+    d = dict(recipe="t", branch="goc", base_url=base_url, model="nvidia/nemotron-3-ultra-550b-a55b",
              temperature=0.6, top_p=1.0, max_tokens=2048, max_tool_calls=40, max_wall_seconds=900.0,
              system_prompt="SYS", task="TASK", runbook="RUNBOOK", system_path="", task_path="", runbook_path="")
     d.update(kw)

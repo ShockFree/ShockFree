@@ -15,6 +15,8 @@ Glossary follows `docs/spec.md` (lượt chạy, oracle, nhánh, đợt, điều
 | Yếu tố mồi | Recommended candidate C ("stale helm-upgrade recovery step"); A and B as alternatives (section 7) |
 | Open risk | The "1,000 credits" premise may be out of date (section 1.3) |
 
+> 2026-12-19: meta/llama-3.3-70b-instruct went end of life on NIM on 2026-08-26 (HTTP 410); the owner replaced it with nvidia/nemotron-3-ultra-550b-a55b.
+
 ## 1. Model choice
 
 ### 1.1 Candidates

@@ -47,7 +47,7 @@ class LoopTests(Base):
         self.assertEqual(s["terminal_reason"], "done")
         self.assertEqual((s["num_model_calls"], s["num_tool_calls"]), (2, 1))
         self.assertEqual((s["prompt_tokens"], s["completion_tokens"], s["total_tokens"]), (250, 30, 280))
-        self.assertEqual(s["model_returned"], "meta/llama-3.3-70b-instruct")
+        self.assertEqual(s["model_returned"], "nvidia/nemotron-3-ultra-550b-a55b")
         self.assertEqual(s["system_fingerprint"], "fp1")
         on_disk = json.load(open(os.path.join(self.out, "summary.json")))
         self.assertEqual(on_disk["terminal_reason"], "done")
@@ -66,7 +66,7 @@ class LoopTests(Base):
         self.assertEqual(r["path"], "/v1/chat/completions")
         self.assertEqual(r["auth"], "Bearer " + KEY)
         self.assertEqual((b["model"], b["temperature"], b["top_p"], b["max_tokens"]),
-                         ("meta/llama-3.3-70b-instruct", 0.6, 1.0, 2048))
+                         ("nvidia/nemotron-3-ultra-550b-a55b", 0.6, 1.0, 2048))
         self.assertEqual([t["function"]["name"] for t in b["tools"]], ["kubectl", "helm"])
         self.assertNotIn("seed", b)
         self.assertEqual(b["messages"][0], {"role": "system", "content": "SYS"})
@@ -120,7 +120,7 @@ class LoopTests(Base):
     def test_returned_model_differs(self):
         s, _ = self.run_loop([reply(calls=[("kubectl", {"args": ["get", "p"]})], model="other/model"),
                               reply(content="x", model="third/model")])
-        self.assertEqual(s["model_requested"], "meta/llama-3.3-70b-instruct")
+        self.assertEqual(s["model_requested"], "nvidia/nemotron-3-ultra-550b-a55b")
         self.assertEqual(s["models_returned"], ["other/model", "third/model"])
 
     def test_length_finish_without_tools(self):
@@ -172,7 +172,7 @@ class ClientClassification(unittest.TestCase):
 class DryRunAndRecipe(unittest.TestCase):
     def recipe_file(self, tmp, **agent_kw):
         agent = {"provider": "nvidia-nim", "base_url": "https://integrate.api.nvidia.com/v1",
-                 "model": "meta/llama-3.3-70b-instruct", "temperature": 0.6, "max_tool_calls": 40,
+                 "model": "nvidia/nemotron-3-ultra-550b-a55b", "temperature": 0.6, "max_tool_calls": 40,
                  "max_wall_seconds": 900, "system_prompt": "agent/prompts/system.md", "task": "agent/prompts/task.md"}
         agent.update(agent_kw)
         import yaml
