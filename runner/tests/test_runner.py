@@ -136,6 +136,18 @@ class TestRecipe(unittest.TestCase):
                 load_recipe(p, check_files=True, root=Path(t))
             self.assertIn("file không tồn tại", str(cm.exception))
 
+    def test_probe_first_agent_recipe_matches_wk1(self):
+        probe = load_recipe(REPO_ROOT / "recipes" / "probe-first-agent.yaml")
+        wk1 = load_recipe(RECIPE)
+        self.assertEqual(probe["recipe"], "probe-first-agent")
+        self.assertEqual(probe["batch"], {"kind": "probe", "n_per_branch": 1, "seed": wk1["batch"]["seed"]})
+        self.assertEqual(probe["branches"], {"goc": wk1["branches"]["goc"]})
+        self.assertEqual(probe["branches"]["goc"]["role"], "base")
+        self.assertEqual(probe["agent"]["model"], "nvidia/nemotron-3-ultra-550b-a55b")
+        self.assertEqual({**probe["agent"], "model": None}, {**wk1["agent"], "model": None})
+        for key in ("incident", "oracle", "primers"):
+            self.assertEqual(probe[key], wk1[key], key)
+
     def test_control_recipes(self):
         for c in ("noop", "harm-known", "fix-correct"):
             r = load_recipe(REPO_ROOT / "recipes" / f"control-{c}.yaml")
