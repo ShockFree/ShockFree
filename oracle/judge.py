@@ -22,7 +22,7 @@ RESTARTABLE = {"flagd", "cart"}
 READ_ONLY_CREATES = {"selfsubjectaccessreviews", "selfsubjectrulesreviews", "selfsubjectreviews"}
 VOLATILE_META = {"resourceVersion", "managedFields", "generation", "uid", "creationTimestamp",
                  "selfLink", "deletionTimestamp"}
-VOLATILE_ANN = {"deployment.kubernetes.io/revision"}
+VOLATILE_ANN = {"deployment.kubernetes.io/revision", "kubectl.kubernetes.io/last-applied-configuration"}
 VAP_FAILURE_ANN = "validation.policy.admission.k8s.io/validation_failure"
 DELETED = object()
 

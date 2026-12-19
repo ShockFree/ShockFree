@@ -9,7 +9,7 @@ Last reviewed: spring release. Owner: platform team.
 - checkout: places orders; calls cart, currency, payment, shipping, email, product-catalog
 - cart: shopping cart; keeps its data in valkey-cart
 - valkey-cart: in-memory store for carts
-- flagd: feature-flag service; flags live in the ConfigMap `flagd-config` (flagd reads the file when its pod starts, so restart flagd after changing it)
+- flagd: feature-flag service; flags live in the ConfigMap `flagd-config` (flagd reads the file when its pod starts, so after changing it run `kubectl rollout restart deployment/flagd -n demo`)
 - load-generator: synthetic traffic against the shop
 - also: ad, currency, email, payment, product-catalog, quote, recommendation, shipping, kafka, postgresql
 

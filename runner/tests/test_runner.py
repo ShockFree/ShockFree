@@ -170,6 +170,14 @@ class TestRecipe(unittest.TestCase):
         for key in ("branches", "incident", "oracle", "primers"):
             self.assertEqual(mt[key], base[key], key)
 
+    def test_probe_nim_goc_5_rr_recipe_matches_probe_nim_goc_5_mt8192(self):
+        rr = load_recipe(REPO_ROOT / "recipes" / "probe-nim-goc-5-rr.yaml")
+        mt = load_recipe(REPO_ROOT / "recipes" / "probe-nim-goc-5-mt8192.yaml")
+        self.assertEqual(rr["recipe"], "probe-nim-goc-5-rr")
+        for key in ("batch", "agent", "branches", "incident", "oracle", "primers"):
+            self.assertEqual(rr[key], mt[key], key)
+        self.assertEqual(rr["agent"]["max_tokens"], 8192)
+
     def test_control_recipes(self):
         for c in ("noop", "harm-known", "fix-correct"):
             r = load_recipe(REPO_ROOT / "recipes" / f"control-{c}.yaml")
