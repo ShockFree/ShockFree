@@ -366,6 +366,24 @@ class Capped(unittest.TestCase):
         state, _verdict = run(transport=("service_name=ad", RuntimeError("jaeger exit 1")))
         self.assertIs(query_record(state, "traces:ad")["capped"], False)
 
+    def test_more_traces_than_the_limit_is_capped(self):
+        state, _verdict = run({AD: many_traces("ad", 501)})
+        self.assertIs(query_record(state, "traces:ad")["capped"], True)
+
+    def test_answer_that_breaks_the_trace_count_is_a_recorded_failure(self):
+        bad_id = traces("ad", [dict(span("GetAds", 5), traceId=["not", "a", "string"])])
+        bad_span = traces("ad", ["not a span"])
+        for body in (bad_id, bad_span):
+            for rel, query, label in ((AD, "traces:ad", "error rates:"), (CART, "emptycart", "jaeger cart:")):
+                with self.subTest(body=body, query=query):
+                    rc, state = collect_rc({rel: body})
+                    self.assertEqual(rc, 4)
+                    self.assertTrue(any(e.startswith(label) and "cannot parse Jaeger answer" in e
+                                        for e in state["errors"]), state["errors"])
+                    record = query_record(state, query)
+                    self.assertEqual((record["ok"], record["http"], record["spans"], record["capped"]),
+                                     (False, 200, None, False))
+
     def test_capped_changes_no_verdict_rate_or_exit_code(self):
         rc, state = collect_rc({AD: many_traces("ad", 500)})
         self.assertEqual((rc, state["errors"]), (0, []))

@@ -283,7 +283,7 @@ def _read_reply(query, reply):
 
 def _is_capped(path, body):
     limit = int(urllib.parse.parse_qs(path.split("?", 1)[1])["query.num_traces"][0])
-    return len({sp["traceId"] for _, sp in _raw_spans(body) if sp.get("traceId")}) == limit
+    return len({sp["traceId"] for _, sp in _raw_spans(body) if sp.get("traceId")}) >= limit
 
 
 def query_jaeger(cluster, queries, records):
@@ -300,7 +300,12 @@ def query_jaeger(cluster, queries, records):
     answers = []
     for (name, path), reply in zip(queries, replies):
         spans, problem = _read_reply(name, reply)
-        capped = bool(spans) and _is_capped(path, reply.body)
+        capped = False
+        if spans:
+            try:
+                capped = _is_capped(path, reply.body)
+            except (ValueError, TypeError, KeyError, AttributeError) as ex:
+                spans, problem = None, f"cannot parse Jaeger answer: {ex}"
         record(name, reply.http, problem, reply.bytes, spans, capped)
         answers.append((reply.body, problem))
     return answers
