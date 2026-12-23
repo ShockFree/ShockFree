@@ -61,6 +61,13 @@ class RealBackend:
     def _sb(self, ctx, step, *args, timeout=1500):
         return self._run(ctx, f"sandbox-{step}", [find_bash(), "./sandbox.sh", step, *args], self.prep, timeout)
 
+    def preflight(self, recipe):
+        if recipe["batch"].get("control"):
+            return
+        from agent import envfile
+        envfile.load_env()
+        envfile.clean_key(os.environ.get("NVIDIA_API_KEY"))
+
     def nim_health(self, recipe):
         from agent import client, envfile
         envfile.load_env()
@@ -137,6 +144,9 @@ class FakeBackend:
     def __init__(self, seed, fail_rate=0.0, nim_degraded_checks=0):
         self.seed, self.fail_rate = seed, fail_rate
         self.nim_degraded_checks = nim_degraded_checks
+
+    def preflight(self, recipe):
+        pass
 
     def nim_health(self, recipe):
         if self.nim_degraded_checks <= 0:

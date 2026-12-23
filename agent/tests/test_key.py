@@ -1,3 +1,5 @@
+import contextlib
+import http.client
 import io
 import json
 import logging
@@ -104,6 +106,51 @@ class TestChatHeader(unittest.TestCase):
             e, text = self.failure(CORE + "\r\n", side_effect=http_error("x" * pad + CORE))
             self.assertEqual(e.status, 401)
             self.assertNotIn("nvapi", text, pad)
+
+    def assert_no_echo(self, body, limit=None, label=None):
+        patched = {} if limit is None else {"MAX_ERROR_BODY": limit}
+        with mock.patch.multiple(client, create=True, **patched) if patched else contextlib.nullcontext():
+            e, text = self.failure(CORE, side_effect=http_error(body))
+        self.assertNotIn("nvapi", text, label)
+        self.assertLessEqual(len(e.detail), 320, label)
+
+    def test_repeated_echo_is_redacted(self):
+        for gap in range(0, 320, 7):
+            self.assert_no_echo(CORE + "x" * gap + CORE + " " + CORE, label=gap)
+
+    def test_echo_after_multibyte_text_is_redacted(self):
+        for count in range(100, 170, 3):
+            self.assert_no_echo("\u00e9" * count + CORE, label=count)
+
+    def test_key_cut_at_the_read_limit_is_redacted(self):
+        for keep in range(5, len(CORE)):
+            self.assert_no_echo(CORE + "x" * 100 + CORE, limit=len(CORE) + 100 + keep, label=keep)
+            self.assert_no_echo("\u00e9" * 100 + CORE, limit=200 + keep, label=keep)
+
+    def test_echo_cut_short_by_the_server_is_redacted(self):
+        for keep in range(5, len(CORE)):
+            self.assert_no_echo("denied " + CORE[:keep], label=keep)
+
+    def test_errors_outside_oserror_are_redacted(self):
+        quoted = f"Bearer {CORE}"
+        for error, kind in ((http.client.HTTPException(quoted), "network"),
+                            (http.client.BadStatusLine(quoted), "network"),
+                            (http.client.InvalidURL(quoted), "bad_request"),
+                            (ValueError(quoted), "bad_request")):
+            e, text = self.failure(CORE, side_effect=error)
+            self.assertEqual(e.kind, kind, repr(type(error)))
+            self.assertNotIn(SECRET, text)
+
+    def test_raised_error_keeps_no_cause_or_context(self):
+        for urlopen in ({"side_effect": http_error(CORE)},
+                        {"side_effect": urllib.error.URLError(CORE)},
+                        {"side_effect": http.client.BadStatusLine(CORE)},
+                        {"side_effect": ValueError(CORE)},
+                        {"return_value": Response(f"not json {CORE}".encode())}):
+            e, _ = self.failure(CORE, **urlopen)
+            self.assertEqual((e.__cause__, e.__context__), (None, None), urlopen)
+        e, _ = self.failure("nvapi-FAKE\r-x")
+        self.assertEqual((e.__cause__, e.__context__), (None, None))
 
     def test_network_error_quoting_the_key_is_redacted(self):
         _, text = self.failure(CORE, side_effect=urllib.error.URLError(f"proxy refused Bearer {CORE}"))

@@ -9,10 +9,12 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from runner.backend import FakeBackend, RealBackend
-from runner.execute import run_batch
+from runner.backend import FakeBackend, RealBackend, StepResult
+from runner.cli import main
+from runner.execute import resume_batch, run_batch
 from runner.nim import NimWait
 from runner.recipe import REPO_ROOT, load_recipe
+from runner.tests.test_resume import Interrupting, fake_git
 
 CORE = "nvapi-FAKE-test-0000"
 SECRET = "FAKE"
@@ -63,6 +65,51 @@ class TestKeyInBatch(unittest.TestCase):
         self.assertEqual(state["status"], "completed")
         self.assertEqual({c.args[0].get_header("Authorization") for c in opened.call_args_list}, {f"Bearer {CORE}"})
         self.assertNotIn(SECRET, text)
+
+
+class TestPreflight(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        for patcher in (mock.patch("agent.envfile.load_env"),
+                        mock.patch.object(RealBackend, "_run", return_value=StepResult(1)),
+                        mock.patch("socket.create_connection", side_effect=AssertionError("network"))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def cli(self, key):
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"NVIDIA_API_KEY": key}), redirect_stdout(out), redirect_stderr(err):
+            code = main(["run", "--recipe", str(RECIPE), "--batch-id", "b", "--runs-dir", str(self.tmp),
+                         "--nim-wait-max", "0"])
+        out.flush()
+        err.flush()
+        return code, (out.buffer.getvalue() + err.buffer.getvalue()).decode("utf-8")
+
+    def test_bad_or_missing_key_stops_before_the_batch_starts(self):
+        for value in BAD + ["", " \r\n"]:
+            code, text = self.cli(value)
+            self.assertEqual(code, 2, repr(value))
+            self.assertIn("NVIDIA_API_KEY", text)
+            self.assertNotIn(SECRET, text)
+            self.assertFalse((self.tmp / "b").exists())
+        RealBackend._run.assert_not_called()
+
+    def test_resume_with_a_bad_key_leaves_the_batch_untouched(self):
+        fake_git(self)
+        batch = self.tmp / "b"
+        with self.assertRaises(KeyboardInterrupt):
+            run_batch(load_recipe(RECIPE), RECIPE, batch, Interrupting(1, 3), dry_run=True, log=lambda s: None)
+        before = (batch / "batch.json").read_bytes()
+        with mock.patch.dict(os.environ, {"NVIDIA_API_KEY": BAD[0]}), self.assertRaises(ValueError) as caught:
+            resume_batch(batch, RealBackend(), dry_run=True, log=lambda s: None)
+        self.assertNotIn(SECRET, str(caught.exception))
+        self.assertEqual((batch / "batch.json").read_bytes(), before)
+
+    def test_control_batch_needs_no_key(self):
+        with mock.patch.dict(os.environ, {"NVIDIA_API_KEY": ""}):
+            RealBackend().preflight(load_recipe(REPO_ROOT / "recipes" / "control-noop.yaml"))
 
 
 if __name__ == "__main__":
