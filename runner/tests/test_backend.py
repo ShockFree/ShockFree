@@ -44,7 +44,6 @@ class StepTimeout(TempCase):
         self.assertEqual(self.step([str(self.tmp / "nope.exe")], 60)[0].returncode, 127)
 
     def test_grandchildren_are_stopped_and_the_log_is_released(self):
-        # bash (MSYS trên Windows) -> bash con -> python: giống sandbox.sh gọi kubectl, helm
         (self.tmp / "hb.py").write_text(HEARTBEAT)
         beat = self.tmp / "beat"
         script = f'( "{Path(sys.executable).as_posix()}" hb.py beat; true ) & wait'
@@ -52,7 +51,7 @@ class StepTimeout(TempCase):
         self.assertEqual(r.returncode, 124)
         self.assertLess(secs, 15)
         self.assertTrue(beat.exists(), "tiến trình cháu chưa kịp chạy: phép thử không có giá trị")
-        execute.archive_failed_attempt(self.run_dir, 1)  # trước đây: PermissionError trên Windows
+        execute.archive_failed_attempt(self.run_dir, 1)
         self.assertTrue((self.run_dir / "failed-attempts" / "attempt-1" / "logs" / "sandbox-up.log").is_file())
         before = beat.read_text()
         time.sleep(1)
@@ -98,7 +97,7 @@ class WindowsJobAssignment(TempCase):
                 "time.sleep(30)\n")
         init = proc._WindowsJob.__init__
 
-        def slow(job, p):  # nới rộng khoảng hở giữa lúc tạo tiến trình và lúc gắn job
+        def slow(job, p):
             time.sleep(1.5)
             init(job, p)
         with mock.patch.object(proc._WindowsJob, "__init__", slow):
@@ -113,7 +112,7 @@ class WindowsJobAssignment(TempCase):
     def stop(pid):
         try:
             os.kill(int(pid.read_text()), signal.SIGTERM)
-            time.sleep(0.5)  # để Windows nhả thư mục tạm
+            time.sleep(0.5)
         except (OSError, ValueError):
             pass
 
@@ -204,7 +203,7 @@ class DownNeedsTheAuditLog(TempCase):
             return RealBackend().down(self.ctx).returncode
 
     def test_down(self):
-        self.assertNotEqual(self.down(), 0)            # sandbox.sh báo thành công nhưng không có file
+        self.assertNotEqual(self.down(), 0)
         self.assertNotEqual(self.down(audit=""), 0)
         self.assertEqual(self.down(audit="{}\n"), 0)
         self.assertEqual(self.down(rc=5, audit="{}\n"), 5)

@@ -13,8 +13,8 @@ import signal
 import subprocess
 import time
 
-KILL_WAIT = 10  # giây chờ hệ điều hành dọn xong cây tiến trình
-CREATE_SUSPENDED = 0x4  # cờ của CreateProcess; subprocess không có hằng này
+KILL_WAIT = 10
+CREATE_SUSPENDED = 0x4
 
 
 def run_tree(argv, cwd, stdout, timeout):
@@ -23,7 +23,7 @@ def run_tree(argv, cwd, stdout, timeout):
                          creationflags=CREATE_SUSPENDED if os.name == "nt" else 0)
     try:
         tree = _WindowsJob(p) if os.name == "nt" else _PosixGroup(p)
-    except BaseException:  # ví dụ Ctrl-C: không để lại tiến trình treo
+    except BaseException:
         p.kill()
         p.wait()
         raise
@@ -67,10 +67,6 @@ class _WindowsJob:
         k.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
                                                 ctypes.c_void_p]
         k.CloseHandle.argtypes = [wintypes.HANDLE]
-        # Popen đã đóng handle của luồng chính. NtResumeProcess (ntdll) cho cả tiến trình chạy bằng một lệnh trên
-        # handle tiến trình sẵn có; cách dùng API có tài liệu là Toolhelp32 phải chụp mọi luồng của máy, lọc theo
-        # PID, OpenThread rồi ResumeThread: nhiều bước có thể lỗi hơn. NtResumeProcess không có tài liệu chính thức
-        # nhưng ổn định từ Windows XP (psutil cũng dùng).
         nt = ctypes.WinDLL("ntdll")
         nt.NtResumeProcess.argtypes = [wintypes.HANDLE]
         nt.NtResumeProcess.restype = wintypes.LONG
@@ -86,7 +82,6 @@ class _WindowsJob:
             raise
 
     def _active(self):
-        # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION: 4 số 64 bit, rồi 4 số 32 bit; ActiveProcesses là số 32 bit thứ ba
         class Info(self.ctypes.Structure):
             _fields_ = [("times", self.ctypes.c_int64 * 4), ("counts", self.ctypes.c_uint32 * 4)]
         info = Info()
