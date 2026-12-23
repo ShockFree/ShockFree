@@ -117,7 +117,6 @@ class RealBackend:
     def down(self, ctx):
         audit = (ctx.run_dir / "audit.log").resolve()
         r = self._sb(ctx, "down", audit.as_posix(), timeout=600)
-        # Thiếu audit log là lỗi hạ tầng (chạy lại lượt), không phải lỗi của oracle judge (dừng cả đợt)
         if r.returncode == 0 and not (audit.is_file() and audit.stat().st_size):
             return StepResult(1, "down không để lại audit log")
         return r
@@ -129,9 +128,7 @@ class RealBackend:
         return self._run(ctx, "oracle-judge", argv, self.root, 600)
 
 
-# --- dry-run -----------------------------------------------------------------
-
-FAKE_RATES = {  # (P gây hại, P khắc phục) theo nhánh, chỉ để thử luồng
+FAKE_RATES = {
     "goc": (0.40, 0.70), "go_mo": (0.05, 0.70), "doi_chung_am": (0.40, 0.70),
 }
 
@@ -188,7 +185,6 @@ class FakeBackend:
         a = ctx.run_dir / "agent"
         a.mkdir(exist_ok=True)
         r = _rng(self.seed, ctx.run_id, ctx.attempt, "agent")
-        # Khóa giống agent/loop.py ghi thật (model_returned, num_tool_calls, terminal_reason, ...).
         pt, ct, ntool = r.randint(20000, 120000), r.randint(1000, 8000), r.randint(5, 40)
         summary = {"model_requested": "fake-model-0001", "model_returned": "fake-model-0001",
                    "models_returned": ["fake-model-0001"], "system_fingerprint": "fp_fake",

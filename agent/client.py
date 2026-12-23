@@ -6,7 +6,7 @@ import urllib.request
 
 from agent import envfile
 
-BACKOFF = (2.0, 5.0)   # seconds before retry 1 and retry 2 (3 attempts in total)
+BACKOFF = (2.0, 5.0)
 MAX_RETRY_AFTER = 10.0
 
 
@@ -23,7 +23,7 @@ def classify_status(status):
         return "rate_limit"
     if 500 <= status <= 599:
         return "api_5xx"
-    return "bad_request"   # other 4xx: a bug in our request, not an infra fault
+    return "bad_request"
 
 
 def retryable(kind):

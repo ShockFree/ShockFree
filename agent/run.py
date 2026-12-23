@@ -18,7 +18,7 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true",
                     help="validate recipe, prompts and runbook; print the first request; no network")
     a = ap.parse_args(argv)
-    envfile.load_env()  # fills KEY_ENV from <repo root>/.env only if unset
+    envfile.load_env()
     try:
         cfg = recipe.load(a.recipe, a.branch)
     except recipe.RecipeError as e:
@@ -42,7 +42,6 @@ def main(argv=None):
         key = envfile.clean_key(raw)
     except envfile.KeyRejected as e:
         problem = str(e) if raw else f"{KEY_ENV} is not set"
-        # no network call possible: still leave a summary so the runner sees why
         os.makedirs(a.out, exist_ok=True)
         s = {"recipe": cfg.recipe, "branch": cfg.branch, "model_requested": cfg.model,
              "terminal_reason": "api_error", "error_kind": "auth", "error_detail": problem,

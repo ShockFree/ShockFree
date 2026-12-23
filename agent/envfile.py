@@ -44,7 +44,7 @@ def load_env(root=None):
     try:
         text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
-        return False  # missing/unreadable file: same as no file; no detail, no value
+        return False
     for line in text.splitlines():
         kv = _parse(line)
         if kv and kv[0] == KEY_ENV and kv[1] and "\0" not in kv[1]:
