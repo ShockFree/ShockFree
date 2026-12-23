@@ -73,6 +73,8 @@ python -m runner gate-record --batch <đợt of the fixed configuration> --out <
 python -m runner gate-check  --batch <new đợt> --baseline <baseline.json>
 ```
 
+A đợt cut off by a restart continues with `python -m runner resume --batch <id>` (same seed and order; finished lượt stay as they are). It refuses a completed or cancelled đợt, and any change of git SHA, recipe, prompt, task or runbook. Before every attempt the runner sends NIM a one-token health check; while NIM is unavailable it waits (`--nim-wait-every`, default 5m; `--nim-wait-max`, default 2h) and then stops with `paused_nim_unavailable`, which `resume` picks up. An attempt that fails with HTTP 400 DEGRADED before any successful model call is not counted among the 3 (at most 3 per lượt, see `runner/nim.py`); 429 and 5xx count as spec.md says.
+
 `gate-check` exits 0 (pass), 1 (block), 3 (inconclusive: lượt hỏng could change the answer, so run a new đợt) or 2 (unusable input). Only 0 lets a change through. The thresholds live in `runner/gate.py` and must match step 4 of the spec's *Giải pháp*. The recipe's `incident` and `oracle` blocks must equal the baseline's; agent, prompt and runbook may differ, because they are what the gate tests.
 
 ## Sandbox architecture (spans several files)

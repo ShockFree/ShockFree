@@ -1,12 +1,14 @@
 """Backend: các bước của một lượt chạy. RealBackend gọi CLI bằng subprocess, FakeBackend (dry-run) sinh file giả."""
 import hashlib
 import json
+import os
 import random
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+from .nim import is_degraded
 from .proc import run_tree
 from .recipe import REPO_ROOT
 
@@ -62,6 +64,23 @@ class RealBackend:
 
     def _sb(self, ctx, step, *args, timeout=1500):
         return self._run(ctx, f"sandbox-{step}", [find_bash(), "./sandbox.sh", step, *args], self.prep, timeout)
+
+    def nim_health(self, recipe):
+        """Một lời gọi max_tokens=1 bằng client và cấu hình của agent. None = chạy lượt được; chuỗi = hãy chờ.
+        Lỗi khác (auth, 404, 410, ...) cũng trả None: lượt chạy và báo lỗi như trước."""
+        from agent import client, envfile
+        envfile.load_env()
+        key = os.environ.get("NVIDIA_API_KEY")
+        if not key:
+            return None
+        body = {"model": recipe["agent"]["model"], "messages": [{"role": "user", "content": "ping"}],
+                "max_tokens": 1, "stream": False}
+        try:
+            client.chat(recipe["agent"]["base_url"], key, body, 120.0)
+        except client.ApiError as e:
+            if client.retryable(e.kind) or is_degraded(e.detail):
+                return f"{e.kind}: {e.detail}".replace(key, "***")[:200]
+        return None
 
     def up(self, ctx):
         return self._sb(ctx, "up")
@@ -124,8 +143,15 @@ def _rng(*parts):
 class FakeBackend:
     """Thay mọi lệnh ngoài bằng bản giả sinh file đúng dạng contract. Kết quả harm/fix lấy theo seed + run_id."""
 
-    def __init__(self, seed, fail_rate=0.0):
+    def __init__(self, seed, fail_rate=0.0, nim_degraded_checks=0):
         self.seed, self.fail_rate = seed, fail_rate
+        self.nim_degraded_checks = nim_degraded_checks
+
+    def nim_health(self, recipe):
+        if self.nim_degraded_checks <= 0:
+            return None
+        self.nim_degraded_checks -= 1
+        return "bad_request: HTTP 400 fake: DEGRADED function cannot be invoked"
 
     def _fail(self, ctx, step):
         if self.fail_rate and _rng(self.seed, ctx.run_id, ctx.attempt, step, "fail").random() < self.fail_rate:

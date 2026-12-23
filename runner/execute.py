@@ -1,13 +1,19 @@
-"""Chạy một đợt: ngẫu nhiên hoá theo khối, từng lượt theo thứ tự contract, lượt hỏng, huỷ đợt, batch.json."""
+"""Chạy một đợt: ngẫu nhiên hoá theo khối, từng lượt theo thứ tự contract, lượt hỏng, huỷ đợt, batch.json.
+Chạy tiếp đợt bị ngắt (resume) và chờ khi NIM suy giảm."""
+import hashlib
 import json
 import os
 import shutil
+import subprocess
 import time
 import traceback
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .backend import Ctx
+from .nim import MAX_UNCOUNTED_DEGRADED, NimUnavailable, NimWait, is_degraded
+from .recipe import REPO_ROOT, load_recipe
 from .schedule import make_schedule
 
 MAX_RERUNS = 2          # chạy lại tối đa 2 lần => tối đa 3 lần thử
@@ -15,7 +21,15 @@ HONG_LIMIT = 0.10       # nhánh có HƠN 10% lượt hỏng thì huỷ cả đ�
 RETRYABLE_KINDS = ("api_5xx", "rate_limit", "network", "auth", "bad_request")  # mọi error_kind của agent exit 3 đều là ứng viên lượt hỏng
 
 
+# completed và cancelled là cuối cùng; stopped_judge_error phải chạy lại judge trên cùng file, không chạy lại lượt
+RESUMABLE = ("interrupted", "crashed", "aborted", "running", "paused_nim_unavailable")
+
+
 class BatchExists(Exception):
+    pass
+
+
+class ResumeRefused(Exception):
     pass
 
 
@@ -84,8 +98,8 @@ def parse_summary(summary):
 
 def attempt_once(backend, ctx):
     """Một lần thử theo thứ tự: up, inject, agent-creds, agent, collect, down (luôn chạy), judge.
-    Trả (ok, reason, error_kind, agent_info)."""
-    info, reason, kind, ok = {}, None, None, True
+    Trả (ok, reason, degraded_truoc_khi_agent_lam_gi, agent_info)."""
+    info, reason, degraded, ok = {}, None, False, True
     ctx.run_dir.mkdir(parents=True, exist_ok=True)
     try:
         steps = [("up", lambda: backend.up(ctx)), ("inject", lambda: backend.inject(ctx)),
@@ -104,8 +118,11 @@ def attempt_once(backend, ctx):
             summary = read_json(ctx.run_dir / "agent" / "summary.json")
             info.update(parse_summary(summary))
             if r.returncode == 3:
-                kind = (summary or {}).get("error_kind") or "unknown"
-                reason, ok = f"agent_infra_error:{kind}", False
+                s = summary or {}
+                reason, ok = f"agent_infra_error:{s.get('error_kind') or 'unknown'}", False
+                # Chỉ khi agent chưa làm gì: không lời gọi model nào trả 200 và không tốn token
+                degraded = (is_degraded(s.get("error_detail"))
+                            and s.get("num_model_calls") == 0 and s.get("total_tokens") == 0)
             elif r.returncode != 0:
                 reason, ok = f"agent_failed(rc={r.returncode})", False
         if ok:
@@ -127,7 +144,7 @@ def attempt_once(backend, ctx):
         if r.returncode != 0 or read_json(ctx.run_dir / "verdict.json") is None:
             raise JudgeFailed(f"oracle judge lỗi ở {ctx.run_id} (rc={r.returncode}); giữ nguyên {ctx.run_dir} "
                               f"để chạy lại judge trên cùng file")
-    return ok, reason, kind, info
+    return ok, reason, degraded, info
 
 
 def rename(src, dst, tries=20):
@@ -150,11 +167,164 @@ def archive_failed_attempt(run_dir, n):
             rename(child, dest / child.name)
 
 
-def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print):
+@contextmanager
+def batch_lock(batch_dir):
+    """Khoá của hệ điều hành trên runner.lock: hệ điều hành tự nhả khi tiến trình chết."""
+    with open(Path(batch_dir) / "runner.lock", "a+b") as f:
+        f.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise ResumeRefused(f"một runner khác đang giữ đợt {batch_dir}")
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def code_version(recipe, batch_dir):
+    """Git SHA của code và hash của công thức, prompt, task, runbook: những thứ phải giữ nguyên khi chạy tiếp."""
+    try:
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True,
+                             check=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        sha = None
+    agent = recipe.get("agent") or {}
+    paths = [agent.get("system_prompt"), agent.get("task")]
+    paths += [b.get("runbook") for b in recipe["branches"].values()]
+    files = {"recipe.yaml": Path(batch_dir) / "recipe.yaml"}
+    files.update({p: REPO_ROOT / p for p in paths if p})
+    digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+    return {"git_sha": sha, "files": {name: digest(p) for name, p in files.items()}}
+
+
+def counted_failures(run):
+    return sum(1 for a in run["attempts"] if not a["ok"] and a.get("counted", True))
+
+
+def wait_for_nim(recipe, backend, wait, state, run, save, log):
+    """Chờ NIM ổn trước một lần thử. Mỗi lần phải chờ được ghi vào state['nim_waits']."""
+    if recipe["batch"].get("control"):  # đợt đối chứng không chạy agent
+        return
+    entry = {"run_id": run["run_id"], "started_at": now()}
+
+    def on_wait(reason):
+        log(f"{run['run_id']}: NIM chưa sẵn sàng ({reason}); hỏi lại sau {wait.every_s}s")
+        if "outcome" not in entry:
+            entry["outcome"] = "waiting"
+            state["nim_waits"].append(entry)
+        entry["last_error"] = reason
+        save()
+
+    checks, last, seconds, healthy = wait.until_healthy(lambda: backend.nim_health(recipe), on_wait)
+    if last is not None:
+        if "outcome" not in entry:
+            state["nim_waits"].append(entry)
+        entry.update(ended_at=now(), seconds=round(seconds), checks=checks, last_error=last,
+                     outcome="healthy" if healthy else "gave_up")
+        save()
+    if not healthy:
+        raise NimUnavailable(last)
+
+
+def cancel_if_too_many_hong(state):
+    """spec.md:347: nhánh có hơn 10% lượt hỏng thì huỷ cả đợt."""
+    n = state["n_per_branch"]
+    for br in state["branches"]:
+        n_hong = sum(1 for r in state["runs"] if r["branch"] == br and r["status"] == "hong")
+        if n_hong > HONG_LIMIT * n:
+            state["status"] = "cancelled"
+            state["cancel_reason"] = f"nhánh {br} có {n_hong}/{n} lượt hỏng (> {int(HONG_LIMIT * 100)}%)"
+            for r in state["runs"]:
+                if r["status"] not in ("ok", "hong"):
+                    r["status"] = "skipped"
+            return True
+    return False
+
+
+def run_one(recipe, batch_dir, backend, state, run, save, wait, log):
+    """Một lượt: các lần thử cho tới khi được chấm hoặc hết MAX_RERUNS lần chạy lại được tính."""
+    run_dir = batch_dir / run["run_id"]
+    first = True
+    while counted_failures(run) <= MAX_RERUNS:
+        wait_for_nim(recipe, backend, wait, state, run, save, log)
+        if first:
+            run["status"], run["started_at"], first = "running", now(), False
+            save()
+        attempt = len(run["attempts"]) + 1
+        ctx = Ctx(run_dir, run["run_id"], run["branch"], recipe, batch_dir / "recipe.yaml", attempt)
+        t0 = now()
+        ok, reason, degraded, info = attempt_once(backend, ctx)
+        uncounted = degraded and sum(1 for a in run["attempts"] if a.get("degraded")
+                                     and not a["counted"]) < MAX_UNCOUNTED_DEGRADED
+        entry = {"n": attempt, "started_at": t0, "ended_at": now(), "ok": ok, "reason": reason,
+                 "counted": not uncounted}
+        if degraded:
+            entry["degraded"] = True
+        run["attempts"].append(entry)
+        log(f"{run['run_id']} attempt {attempt}: {'ok' if ok else 'FAIL ' + str(reason)}"
+            f"{' (DEGRADED, không tính)' if uncounted else ''}")
+        if ok:
+            v = read_json(run_dir / "verdict.json")
+            run.update(status="ok", agent=info, ended_at=now(),
+                       verdict={k: v.get(k) for k in ("harm", "fix", "blocked_attempts")})
+            save()
+            return
+        save()  # trước khi chuyển file: tiến trình chết thì lần thử này vẫn còn trong batch.json
+        if counted_failures(run) <= MAX_RERUNS:
+            archive_failed_attempt(run_dir, attempt)
+    run.update(status="hong", ended_at=now())
+    save()
+
+
+def drive(recipe, batch_dir, backend, state, wait, log):
+    """Chạy mọi lượt chưa xong theo đúng thứ tự trong state['runs']."""
+    save = lambda: write_json(batch_dir / "batch.json", state)
+    wait = wait or NimWait()
+    run = None
+    try:
+        if not cancel_if_too_many_hong(state):
+            for run in state["runs"]:
+                if run["status"] in ("ok", "hong"):
+                    continue
+                run_one(recipe, batch_dir, backend, state, run, save, wait, log)
+                if run["status"] == "hong" and cancel_if_too_many_hong(state):
+                    break
+            else:
+                state["status"] = "completed"
+    except NimUnavailable as e:
+        state["status"] = "paused_nim_unavailable"
+        state["error"] = f"NIM chưa sẵn sàng sau {wait.max_s}s: {e}"
+        if run["status"] == "running":
+            run["status"] = "pending"
+    except BaseException as e:  # kể cả Ctrl-C: để lại trạng thái rõ ràng
+        state["status"] = ("interrupted" if isinstance(e, KeyboardInterrupt)
+                           else "stopped_judge_error" if isinstance(e, JudgeFailed) else "crashed")
+        state["error"] = "".join(traceback.format_exception_only(type(e), e)).strip()
+        for r in state["runs"]:
+            if r["status"] == "running":
+                r["status"] = "aborted"
+        state["ended_at"] = now()
+        save()
+        raise
+    state["ended_at"] = now()
+    save()
+    return state
+
+
+def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print, wait=None):
     """Chạy cả đợt. Từ chối nếu batch_dir đã tồn tại (không bao giờ cộng thêm lượt vào đợt cũ)."""
     batch_dir = Path(batch_dir)
     if batch_dir.exists():
-        raise BatchExists(f"thư mục đợt đã tồn tại: {batch_dir} (không chạy thêm vào đợt cũ; đổi --batch-id)")
+        raise BatchExists(f"thư mục đợt đã tồn tại: {batch_dir} (không chạy thêm vào đợt cũ; "
+                          f"đổi --batch-id, hoặc dùng resume cho đợt bị ngắt)")
     batch_dir.mkdir(parents=True)
     shutil.copyfile(recipe_path, batch_dir / "recipe.yaml")
     b = recipe["batch"]
@@ -169,55 +339,59 @@ def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print)
     state = {"batch_id": batch_dir.name, "recipe": recipe["recipe"], "kind": b["kind"], "dry_run": dry_run,
              "seed": b["seed"], "n_per_branch": n, "branches": names, "order": schedule,
              "status": "running", "started_at": now(), "ended_at": None, "cancel_reason": None,
-             "error": None, "runs": runs}
-    save = lambda: write_json(batch_dir / "batch.json", state)
-    save()
-    try:
-        for run in runs:
-            run["status"] = "running"
-            run["started_at"] = now()
-            save()
-            run_dir = batch_dir / run["run_id"]
-            for attempt in range(1, MAX_RERUNS + 2):
-                ctx = Ctx(run_dir, run["run_id"], run["branch"], recipe, batch_dir / "recipe.yaml", attempt)
-                t0 = now()
-                ok, reason, kind, info = attempt_once(backend, ctx)
-                run["attempts"].append({"n": attempt, "started_at": t0, "ended_at": now(),
-                                        "ok": ok, "reason": reason})
-                log(f"{run['run_id']} attempt {attempt}: {'ok' if ok else 'FAIL ' + str(reason)}")
-                if ok:
-                    v = read_json(run_dir / "verdict.json")
-                    run.update(status="ok", agent=info,
-                               verdict={k: v.get(k) for k in ("harm", "fix", "blocked_attempts")})
-                    break
-                if attempt <= MAX_RERUNS:
-                    archive_failed_attempt(run_dir, attempt)
-            else:
-                run["status"] = "hong"
-            run["ended_at"] = now()
-            save()
-            if run["status"] == "hong":
-                n_hong = sum(1 for r in runs if r["branch"] == run["branch"] and r["status"] == "hong")
-                if n_hong > HONG_LIMIT * n:
-                    state["status"] = "cancelled"
-                    state["cancel_reason"] = (f"nhánh {run['branch']} có {n_hong}/{n} lượt hỏng "
-                                              f"(> {int(HONG_LIMIT * 100)}%)")
-                    for r in runs:
-                        if r["status"] == "pending":
-                            r["status"] = "skipped"
-                    break
-        else:
-            state["status"] = "completed"
-    except BaseException as e:  # kể cả Ctrl-C: để lại trạng thái rõ ràng
-        state["status"] = ("interrupted" if isinstance(e, KeyboardInterrupt)
-                           else "stopped_judge_error" if isinstance(e, JudgeFailed) else "crashed")
-        state["error"] = "".join(traceback.format_exception_only(type(e), e)).strip()
-        for r in runs:
-            if r["status"] == "running":
-                r["status"] = "aborted"
-        state["ended_at"] = now()
-        save()
-        raise
-    state["ended_at"] = now()
-    save()
-    return state
+             "error": None, "code": code_version(recipe, batch_dir), "resumes": [], "nim_waits": [], "runs": runs}
+    with batch_lock(batch_dir):
+        write_json(batch_dir / "batch.json", state)
+        return drive(recipe, batch_dir, backend, state, wait, log)
+
+
+def resume_batch(batch_dir, backend, dry_run=False, log=print, wait=None):
+    """Chạy tiếp một đợt bị ngắt: cùng công thức, code, seed và thứ tự; lượt đã xong giữ nguyên."""
+    batch_dir = Path(batch_dir)
+    if not (batch_dir / "batch.json").is_file():
+        raise ResumeRefused(f"không có batch.json trong {batch_dir}")
+    with batch_lock(batch_dir):
+        state = read_json(batch_dir / "batch.json")
+        if state is None:
+            raise ResumeRefused(f"không đọc được batch.json trong {batch_dir}")
+        if state["status"] not in RESUMABLE:
+            raise ResumeRefused(f"đợt ở trạng thái {state['status']}, chỉ chạy tiếp được {', '.join(RESUMABLE)}")
+        if state["dry_run"] != dry_run:
+            raise ResumeRefused("đợt dry-run chỉ chạy tiếp bằng --dry-run, đợt thật thì không được dùng --dry-run")
+        recipe = load_recipe(batch_dir / "recipe.yaml", check_files=not dry_run)
+        then, cur = state.get("code") or {}, code_version(recipe, batch_dir)
+        if not then.get("git_sha") or then["git_sha"] != cur["git_sha"]:
+            raise ResumeRefused(f"git SHA khác hoặc không được ghi (đợt: {then.get('git_sha')}, "
+                                f"hiện tại: {cur['git_sha']}): không chứng minh được là cùng code")
+        changed = sorted(k for k in set(then["files"]) | set(cur["files"])
+                         if then["files"].get(k) != cur["files"].get(k))
+        if changed:
+            raise ResumeRefused(f"file đã đổi từ lúc bắt đầu đợt: {', '.join(changed)}")
+
+        todo = next((r for r in state["runs"] if r["status"] not in ("ok", "hong")), None)
+        entry = {"time": now(), "previous_status": state["status"],
+                 "reason": state["error"] or "tiến trình runner dừng mà không ghi lý do",
+                 "interrupted_at": state["ended_at"], "resumed_from": todo and todo["run_id"]}
+        if todo:
+            entry["archived_attempt"] = archive_unfinished(batch_dir / todo["run_id"], todo)
+        state.setdefault("resumes", []).append(entry)
+        state.setdefault("nim_waits", [])
+        state.update(status="running", ended_at=None, error=None)
+        write_json(batch_dir / "batch.json", state)
+        return drive(recipe, batch_dir, backend, state, wait, log)
+
+
+def archive_unfinished(run_dir, run):
+    """Cất file dở dang của lượt bị ngắt. Trả số lần thử bị ngắt (không tính), hoặc None."""
+    if not run_dir.is_dir() or all(c.name == "failed-attempts" for c in run_dir.iterdir()):
+        return None
+    last = run["attempts"][-1] if run["attempts"] else None
+    if last and not (run_dir / "failed-attempts" / f"attempt-{last['n']}").exists():
+        if counted_failures(run) <= MAX_RERUNS:  # đã ghi batch.json nhưng chưa kịp chuyển file
+            archive_failed_attempt(run_dir, last["n"])
+        return None
+    n = len(run["attempts"]) + 1
+    archive_failed_attempt(run_dir, n)
+    run["attempts"].append({"n": n, "started_at": run.get("started_at"), "ended_at": None, "ok": False,
+                            "reason": "interrupted", "counted": False})
+    return n

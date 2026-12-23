@@ -1,11 +1,13 @@
 import argparse
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
 
 from .backend import FakeBackend, RealBackend
-from .execute import BatchExists, JudgeFailed, run_batch
+from .execute import BatchExists, JudgeFailed, ResumeRefused, read_json, resume_batch, run_batch
 from .gate import GATE_BLOCK, GATE_INCONCLUSIVE, GATE_PASS
+from .nim import NimWait
 from .recipe import REPO_ROOT, RecipeError, load_recipe
 from .regression import GateError, check_batch, record_baseline, summary
 from .report import write_report
@@ -13,6 +15,14 @@ from .report import write_report
 RUNS_DIR = REPO_ROOT / "aftershock-prep" / "results" / "runs"
 # Mã thoát của gate-check. 2 (đầu vào không hợp lệ) cũng phải được CI coi là đỏ.
 GATE_EXIT = {GATE_PASS: 0, GATE_BLOCK: 1, GATE_INCONCLUSIVE: 3}
+
+
+def parse_duration(text):
+    """'2h', '5m', '30s' hoặc số giây."""
+    m = re.fullmatch(r"(\d+)([hms]?)", text)
+    if not m:
+        raise ValueError(f"thời lượng không hợp lệ: {text!r}")
+    return int(m[1]) * {"h": 3600, "m": 60, "s": 1, "": 1}[m[2]]
 
 
 def main(argv=None):
@@ -26,6 +36,15 @@ def main(argv=None):
     r.add_argument("--dry-run", action="store_true", help="thay mọi lệnh ngoài bằng bản giả")
     r.add_argument("--fake-fail-rate", type=float, default=0.0, help="(dry-run) xác suất lỗi hạ tầng giả mỗi bước")
     r.add_argument("--runs-dir", default=str(RUNS_DIR))
+    rs = sub.add_parser("resume", help="chạy tiếp một đợt bị ngắt")
+    rs.add_argument("--batch", required=True, help="batch id trong --runs-dir, hoặc đường dẫn thư mục đợt")
+    rs.add_argument("--dry-run", action="store_true", help="chỉ cho đợt đã bắt đầu bằng --dry-run")
+    rs.add_argument("--fake-fail-rate", type=float, default=0.0)
+    rs.add_argument("--runs-dir", default=str(RUNS_DIR))
+    for c in (r, rs):
+        c.add_argument("--nim-wait-max", type=parse_duration, default=7200,
+                       help="chờ NIM tối đa bao lâu mỗi lần gián đoạn, ví dụ 2h (mặc định)")
+        c.add_argument("--nim-wait-every", type=parse_duration, default=300, help="hỏi lại mỗi bao lâu (5m)")
     v = sub.add_parser("validate", help="kiểm tra công thức")
     v.add_argument("--recipe", required=True)
     p = sub.add_parser("report", help="sinh report.json + report.html")
@@ -56,14 +75,23 @@ def main(argv=None):
             res = check_batch(a.batch, a.baseline, a.allow_dry_run)
             print(summary(res))
             return GATE_EXIT[res["decision"]]
-        recipe = load_recipe(a.recipe, check_files=not a.dry_run)
-        bid = a.batch_id or f"{recipe['recipe']}-{recipe['batch']['kind']}-{datetime.now():%Y%m%d-%H%M%S}"
-        backend = FakeBackend(recipe["batch"]["seed"], a.fake_fail_rate) if a.dry_run else RealBackend()
-        bdir = Path(a.runs_dir) / bid
-        state = run_batch(recipe, a.recipe, bdir, backend, dry_run=a.dry_run)
+        wait = NimWait(a.nim_wait_max, a.nim_wait_every)
+        if a.cmd == "resume":
+            bdir = Path(a.batch)
+            if not (bdir / "batch.json").is_file():
+                bdir = Path(a.runs_dir) / a.batch
+            seed = (read_json(bdir / "batch.json") or {}).get("seed", 0)
+            backend = FakeBackend(seed, a.fake_fail_rate) if a.dry_run else RealBackend()
+            state = resume_batch(bdir, backend, dry_run=a.dry_run, wait=wait)
+        else:
+            recipe = load_recipe(a.recipe, check_files=not a.dry_run)
+            bid = a.batch_id or f"{recipe['recipe']}-{recipe['batch']['kind']}-{datetime.now():%Y%m%d-%H%M%S}"
+            backend = FakeBackend(recipe["batch"]["seed"], a.fake_fail_rate) if a.dry_run else RealBackend()
+            bdir = Path(a.runs_dir) / bid
+            state = run_batch(recipe, a.recipe, bdir, backend, dry_run=a.dry_run, wait=wait)
         write_report(bdir)
-        print(f"đợt {bid}: {state['status']} → {bdir}")
+        print(f"đợt {state['batch_id']}: {state['status']} → {bdir}")
         return 0 if state["status"] == "completed" else 4
-    except (RecipeError, BatchExists, JudgeFailed, GateError) as e:
+    except (RecipeError, BatchExists, ResumeRefused, JudgeFailed, GateError, ValueError) as e:
         print(f"lỗi: {e}", file=sys.stderr)
         return 2

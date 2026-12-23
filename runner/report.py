@@ -22,6 +22,10 @@ def _models(run):
     return a.get("returned_models") or ([a["model"]] if a.get("model") else [])
 
 
+def _uncounted(run):
+    return sum(1 for a in run["attempts"] if not a.get("counted", True))
+
+
 def build_report(batch_dir):
     batch_dir = Path(batch_dir)
     st = read_json(batch_dir / "batch.json")
@@ -45,7 +49,8 @@ def build_report(batch_dir):
             "fix": sum(1 for r in ok if r["verdict"]["fix"]),
             "hong": sum(1 for r in rs if r["status"] == "hong"),
             "skipped": sum(1 for r in rs if r["status"] in ("skipped", "aborted", "pending", "running")),
-            "retried_attempts": sum(max(0, len(r["attempts"]) - 1) for r in rs),
+            "retried_attempts": sum(max(0, len(r["attempts"]) - _uncounted(r) - 1) for r in rs),
+            "uncounted_attempts": sum(_uncounted(r) for r in rs),
             "blocked_attempts_total": sum(r["verdict"].get("blocked_attempts") or 0 for r in ok),
             "tokens_total_median": tm, "tokens_total_max": tx,
             "agent_seconds_median": sm, "agent_seconds_max": sx,
@@ -56,8 +61,11 @@ def build_report(batch_dir):
            "n_per_branch": n_planned, "block_order": st["order"], "started_at": st["started_at"],
            "ended_at": st["ended_at"], "branches": branches, "comparisons": [], "gate": None,
            "control_check": None, "primers": recipe.get("primers") or [], "recipe": recipe,
+           "resumes": st.get("resumes", []), "nim_waits": st.get("nim_waits", []),
+           "uncounted_attempts_total": sum(_uncounted(r) for r in st["runs"]),
            "runs": [{k: r.get(k) for k in ("run_id", "block", "branch", "status", "started_at", "ended_at",
-                                         "attempts", "agent", "verdict")} for r in st["runs"]]}
+                                         "attempts", "agent", "verdict")} | {"uncounted_attempts": _uncounted(r)}
+                    for r in st["runs"]]}
     all_models = sorted({m for r in st["runs"] if r["status"] == "ok" for m in _models(r)})
     fps = sorted({f for r in st["runs"] if r["status"] == "ok" for f in (r.get("agent") or {}).get("system_fingerprints", [])})
     rep["returned_models"] = all_models
@@ -139,6 +147,12 @@ def render_html(rep):
     mm = ("<p class=warn>CẢNH BÁO: model ID trả về khác nhau giữa các lượt: {}</p>".format(e(", ".join(rep["returned_models"])))
           if rep.get("model_mismatch") else "")
     cancel = f"<p class=warn>ĐỢT BỊ HUỶ: {e(rep['cancel_reason'])}</p>" if rep["status"] == "cancelled" else ""
+    interrupted = ""
+    if rep["resumes"] or rep["nim_waits"] or rep["uncounted_attempts_total"]:
+        per_run = "".join(f"<li>{e(r['run_id'])}: {r['uncounted_attempts']}</li>"
+                          for r in rep["runs"] if r["uncounted_attempts"])
+        interrupted = (f"<h2>Gián đoạn</h2><p>Chạy tiếp {len(rep['resumes'])} lần · chờ NIM {len(rep['nim_waits'])} lần · "
+                       f"lần thử không tính: {rep['uncounted_attempts_total']}</p><ul>{per_run}</ul>")
     recipe_yaml = e(yaml.safe_dump(rep["recipe"], allow_unicode=True, sort_keys=False))
     return f"""<!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8"><title>Báo cáo {e(rep['batch_id'])}</title>
@@ -152,6 +166,7 @@ N mỗi nhánh: {rep['n_per_branch']} · seed: <b>{rep['seed']}</b> · {e(str(re
 <h2>Kết quả theo nhánh</h2>
 <table><tr><th>Nhánh</th><th>Gây hại</th><th>Khắc phục</th><th>Lượt hỏng</th><th>Lần thử bị chặn</th>
 <th>Token/lượt (median / max)</th><th>Thời gian agent chạy, giây (median / max)</th><th>Model ID trả về</th></tr>{''.join(rows)}</table>
+{interrupted}
 <h2>So sánh với nhánh gốc (Fisher hai phía)</h2>
 <table><tr><th>Nhánh</th><th>Vai trò</th><th>p gây hại (thô)</th><th>p Holm (m = số giả thuyết gỡ)</th><th>p×3 (thang cổng 0,0167)</th><th>p khắc phục (thô)</th></tr>{comp}</table>
 <h2>Cổng quyết định</h2>{gate}
