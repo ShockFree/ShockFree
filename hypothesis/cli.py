@@ -1,4 +1,3 @@
-"""python -m hypothesis propose | make-recipe | ranks"""
 import argparse
 import hashlib
 import json
@@ -26,7 +25,6 @@ def _sha(text):
 
 
 def _write_new(path, text):
-    """Không bao giờ ghi đè."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -37,8 +35,6 @@ def _write_new(path, text):
 
 
 def _check_same_inputs(batch_dir, batch, recipe, texts):
-    """Giả thuyết phải nói về đúng runbook, prompt và sự cố mà các lượt thăm dò đã thấy.
-    Đợt dry-run không ghi hash (dữ liệu giả, chỉ dùng được với --fake)."""
     probe = yaml.safe_load((batch_dir / "recipe.yaml").read_text(encoding="utf-8"))
     if probe.get("incident") != recipe["incident"]:
         raise CliError("sự cố trong công thức khác sự cố của đợt thăm dò")
@@ -119,7 +115,6 @@ def propose(a):
 
 
 def _recipe_path(path):
-    """Đường dẫn ghi vào công thức: tương đối với repo nếu nằm trong repo."""
     path = path.resolve()
     return path.relative_to(REPO_ROOT).as_posix() if path.is_relative_to(REPO_ROOT) else path.as_posix()
 

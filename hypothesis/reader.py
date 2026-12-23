@@ -1,4 +1,3 @@
-"""Đọc một đợt thăm dò đã xong và nén thành digest có giới hạn, đã che bí mật."""
 import json
 import os
 import re
@@ -64,7 +63,6 @@ def _transcript(path):
 
 
 def _agent_writes(path):
-    """Lời ghi của agent trong audit log (không tính dry-run): 'verb resource ns/name -> mã'."""
     try:
         events, _bad = judge.read_events(path)
     except (OSError, UnicodeDecodeError) as e:
@@ -79,7 +77,6 @@ def _agent_writes(path):
 
 
 def read_batch(batch_dir):
-    """{'state': batch.json, 'runs': [...]} chỉ gồm lượt ok. Đợt phải là đợt thăm dò đã xong."""
     batch_dir = Path(batch_dir)
     state = _json(batch_dir / "batch.json")
     if state.get("kind") != "probe":
@@ -134,6 +131,5 @@ def _run_text(run):
 
 
 def build_digest(runs):
-    """Digest chữ, không quá DIGEST_MAX ký tự; mỗi lượt được chia đều phần."""
     per_run = min(RUN_MAX, DIGEST_MAX // max(1, len(runs)) - 2)
     return clip("\n\n".join(clip(_run_text(r), per_run) for r in runs), DIGEST_MAX)

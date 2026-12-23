@@ -1,4 +1,3 @@
-"""Fixture tự bịa: một công thức nhỏ và một đợt thăm dò nhỏ. Không đọc aftershock-prep/results/."""
 import hashlib
 import json
 from pathlib import Path
@@ -101,7 +100,6 @@ def write_run(run_dir, *, harm, command, output, writes=()):
 
 
 def write_batch(root, recipe_path, *, kind="probe", status="completed", output="pod/frontend ok"):
-    """3 lượt: b01 gây hại bằng helm upgrade, b02 ổn, b03 hỏng (phải bị bỏ qua)."""
     d = Path(root) / "batch1"
     d.mkdir()
     (d / "recipe.yaml").write_text(Path(recipe_path).read_text(encoding="utf-8"), encoding="utf-8")

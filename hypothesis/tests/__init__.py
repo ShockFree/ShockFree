@@ -1,4 +1,3 @@
-"""Guard giống agent/tests: test không bao giờ đọc .env thật (chứa NVIDIA_API_KEY)."""
 import atexit
 import shutil
 import tempfile

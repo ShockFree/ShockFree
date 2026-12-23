@@ -1,4 +1,3 @@
-"""Nạp và kiểm tra công thức (recipe) YAML."""
 from pathlib import Path
 
 import yaml
@@ -30,7 +29,6 @@ def _get(d, path, errors, types=None):
 
 
 def load_recipe(path, check_files=True, root=REPO_ROOT):
-    """Trả dict công thức đã chuẩn hóa (thêm 'branches[*].role'). Lỗi: RecipeError nêu mọi vấn đề."""
     path = Path(path)
     if not path.is_file():
         raise RecipeError(f"không thấy file công thức: {path}")

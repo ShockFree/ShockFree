@@ -1,4 +1,3 @@
-"""Chia 3 suất (spec.md, Vai trò của AI), dựng công thức xác nhận, so thứ hạng."""
 import copy
 
 SLOTS = 3
@@ -11,7 +10,6 @@ def _ranks(ranking):
 
 
 def resolve_user(text, candidates):
-    """id ứng viên, id yếu tố mồi, hoặc đoạn chữ chỉ khớp một yếu tố. Phải gỡ được thành nhánh."""
     hits = [c for c in candidates if c["id"] == text or text in c["primer_ids"]]
     if not hits:
         hits = [c for c in candidates if text.strip() and text.lower() in c["text"].lower()]
@@ -24,8 +22,6 @@ def resolve_user(text, candidates):
 
 
 def select(candidates, llm, template, user_id=None):
-    """(tối đa 3 giả thuyết, ghi chú). 2 suất top-2 của LLM; suất thứ 3 là giả thuyết người dùng,
-    không có thì top của template chưa trùng. Trùng = cùng id ứng viên. Bỏ qua ứng viên không gỡ được."""
     testable = {c["id"] for c in candidates if c["testable"]}
     lr, tr = _ranks(llm), _ranks(template)
     notes = []
@@ -55,7 +51,6 @@ def select(candidates, llm, template, user_id=None):
 
 
 def confirm_recipe(doc, base, runbooks):
-    """Công thức đợt xác nhận từ hypotheses.json, công thức gốc đã nạp và {tên nhánh gỡ: file runbook}."""
     base_name = doc["base_branch"]
     out = copy.deepcopy(base)
     out.pop("hypothesis", None)
@@ -75,7 +70,6 @@ def confirm_recipe(doc, base, runbooks):
 
 
 def compare_ranks(doc, verified):
-    """Thứ hạng của mỗi giả thuyết đã kiểm chứng (id ứng viên hoặc tên nhánh) trong hai danh sách."""
     by_branch = {h["branch"]: h["id"] for h in doc["hypotheses"]}
     source = {h["id"]: h["source"] for h in doc["hypotheses"]}
     lr, tr = _ranks(doc["llm_ranking"]), _ranks(doc["template_ranking"])
@@ -90,7 +84,6 @@ def compare_ranks(doc, verified):
 
 
 def rank_table(rows):
-    """Đoạn markdown cho báo cáo. So sánh định tính, không kiểm định (spec.md, Vai trò của AI)."""
     show = lambda v: "–" if v is None else v
     head = ["| Giả thuyết đã kiểm chứng | Nguồn | Hạng LLM | Hạng template |", "| --- | --- | --- | --- |"]
     return "\n".join(head + [f"| {r['id']} | {show(r['source'])} | {show(r['llm_rank'])} | "

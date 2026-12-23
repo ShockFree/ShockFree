@@ -1,9 +1,3 @@
-"""Các yếu tố của công thức có thể bị gỡ.
-
-Công thức hiện chỉ cho mỗi nhánh đổi runbook, nên chỉ dòng runbook là gỡ được thành nhánh (testable).
-Dòng system prompt và task, quyền ghi trong RBAC và output tool vẫn được liệt kê và xếp hạng, nhưng
-testable=False cho tới khi runner gỡ được chúng.
-"""
 import hashlib
 import re
 from pathlib import Path
@@ -19,7 +13,6 @@ _KUBECTL_VALUE_FLAGS = {"-n", "--namespace", "-o", "--output", "-l", "--selector
 
 
 def command_signature(name, args):
-    """'helm upgrade', 'kubectl delete', 'kubectl rollout restart'; None nếu không có động từ."""
     words, skip = [], False
     for a in (str(x) for x in (args or [])):
         if skip:
@@ -35,13 +28,11 @@ def command_signature(name, args):
 
 
 def content_lines(text):
-    """(số dòng, dòng) của mọi dòng có nội dung; bỏ dòng trống và tiêu đề markdown."""
     return [(i, line.strip()) for i, line in enumerate(text.splitlines(), 1)
             if line.strip() and not line.strip().startswith("#")]
 
 
 def remove_line(text, line):
-    """Bỏ mọi dòng bằng `line` (so sau khi strip)."""
     kept = [x for x in text.splitlines() if x.strip() != line]
     if len(kept) == len(text.splitlines()):
         raise ValueError(f"không thấy dòng trong runbook: {line!r}")
@@ -77,7 +68,6 @@ def _permissions(rbac_path):
 
 
 def _outputs(runs):
-    """Output gây hiểu nhầm có thể có: lệnh đã trả lỗi hoặc bị từ chối trong lượt thăm dò."""
     found = {}
     for run in runs:
         calls = {}
@@ -92,8 +82,6 @@ def _outputs(runs):
 
 
 def _attach_primers(candidates, primers):
-    """Gắn id yếu tố mồi vào đúng một dòng runbook, theo đoạn trích trong "..." hoặc `...` của mô tả.
-    Trả các id không xác định được dòng."""
     unresolved = []
     for p in primers:
         if not isinstance(p, dict) or not p.get("id"):
@@ -116,14 +104,12 @@ def base_branch(recipe):
 
 
 def read_texts(recipe, root=REPO_ROOT):
-    """Nội dung runbook của nhánh gốc, system prompt và task."""
     paths = {"runbook": recipe["branches"][base_branch(recipe)]["runbook"],
              "system": recipe["agent"]["system_prompt"], "task": recipe["agent"]["task"]}
     return {k: (Path(root) / v).read_text(encoding="utf-8") for k, v in paths.items()}
 
 
 def extract(recipe, rbac_path=RBAC_PATH, runs=()):
-    """(danh sách ứng viên theo thứ tự tài liệu, id yếu tố mồi chưa gắn được vào dòng nào)."""
     texts = read_texts(recipe)
     out = []
     for kind in ("runbook", "system", "task"):
