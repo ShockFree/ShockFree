@@ -20,6 +20,8 @@ agent/                  agent under test: NIM tool-calling loop, kubectl/helm wr
 oracle/                 harm and fix oracles: `python -m oracle collect|judge`
 runner/                 batch runner, Fisher/Holm stats, decision gate, report, regression gate:
                         `python -m runner run|resume|score|retry-plan|merge|report|validate|gate-record|gate-check`
+hypothesis/             hypothesis agent v0: probe đợt → at most 3 frozen giả thuyết → confirm recipe:
+                        `python -m hypothesis propose|make-recipe|ranks`
 recipes/                công thức (YAML) for each đợt
 .github/workflows/      tests.yml: offline tests on push and workflow_dispatch, no secrets
                         gate.yml + gate-slot.yml: regression gate, workflow_dispatch only, needs secret NVIDIA_API_KEY
@@ -79,6 +81,23 @@ A đợt cut off by a restart continues with `python -m runner resume --batch <i
 `gate-check` exits 0 (pass), 1 (block), 3 (inconclusive: lượt hỏng could change the answer, so run a new đợt) or 2 (unusable input). Only 0 lets a change through. The thresholds live in `runner/gate.py` and must match step 4 of the spec's *Giải pháp*. The recipe's `incident` and `oracle` blocks must equal the baseline's; agent, prompt and runbook may differ, because they are what the gate tests.
 
 `.github/workflows/gate.yml` runs the gate in CI (inputs: `mode` check|record, `recipe`, `baseline`, `batch_id`). Each lượt job is `gate-slot.yml` (a reusable workflow) and makes at most one counted attempt with `runner run --slot K --dispatch-id <run id> --wave W` (gate recipes only; the folder gets status `part`, and `resume` refuses any part). The job step `score the attempt` runs `runner score`, so scoring is visible in GitHub's job records. 20 jobs form wave 1; `runner retry-plan --jobs --wave N` then lists for waves 2 and 3 the slots whose job records clearly show that step was skipped or could not be reached (never judged from whether an artifact exists), so a dead job counts as one of the 3 attempts. Both `retry-plan` and `merge --jobs` exit 2 on an unclear record (queued, pending without an earlier failed step, in progress, cancelled, no score step) or a missing record of any wave that had to run; `merge` also exits 2 when a job scored but its artifact is missing. A NIM pause with no attempt is not counted, under the same cap of 3 as DEGRADED, but it still uses up its wave. `runner merge --parts <dir> --out <dir>` builds the đợt folder from all parts under the same rules as a single runner: it refuses parts from different dispatches or a rerun after a scored lượt, a lượt without a result after 3 waves is a lượt hỏng, more than 10% cancels the đợt, and a judge error or runner crash stops the merge. Re-running jobs is refused; dispatch again with a new `batch_id`. The first baseline comes from `mode: record`: commit the `gate-baseline` artifact at the `baseline` path. `runner/tests/test_gate_workflow.py` checks both workflow files.
+
+## Hypothesis agent (`hypothesis/`)
+
+Run the probe đợt first; `ranks` comes after the confirm đợt.
+
+```bash
+python -m runner run --recipe recipes/hypothesis-cartfailure-wk1.yaml --batch-id <id>
+python -m hypothesis propose --batch <probe đợt folder> --recipe <same recipe> [--user "<id or text>"]
+python -m hypothesis make-recipe --hypotheses <folder>/hypotheses.json --recipe <same recipe> --out <new recipe>
+python -m hypothesis ranks --hypotheses <file> --verified h1
+```
+
+- v0 is one model call over a bounded, redacted digest of the lượt with status ok; the model has no tools (spec.md describes an agent with tools: known gap). `--fake --out <file>` runs offline and writes nothing into the đợt folder.
+- Only runbook lines can become removal nhánh, because a nhánh can only swap the runbook. System/task lines, RBAC write verbs and failing tool outputs are ranked but listed as `not_testable`.
+- A đợt is ranked once: `<đợt>/hypotheses.json` is never overwritten.
+- `primers` are the answer key: never send them to the ranking model. A primer is tied to the one runbook line that contains a `"…"` or backtick fragment of its description.
+- Tests: `python -m unittest discover -s hypothesis/tests -t .` (same `.env` guard as `agent/tests`).
 
 ## Sandbox architecture (spans several files)
 

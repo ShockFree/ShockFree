@@ -44,6 +44,9 @@ jobs:
       - name: runner
         if: ${{ !cancelled() }}
         run: python -m unittest discover -s runner/tests -t .
+      - name: hypothesis
+        if: ${{ !cancelled() }}
+        run: python -m unittest discover -s hypothesis/tests -t .
       - name: sbutil
         if: ${{ !cancelled() }}
         run: python -m unittest discover -s aftershock-prep/tests
