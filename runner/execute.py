@@ -339,6 +339,7 @@ def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print,
     if batch_dir.exists():
         raise BatchExists(f"thư mục đợt đã tồn tại: {batch_dir} (không chạy thêm vào đợt cũ; "
                           f"đổi --batch-id, hoặc dùng resume cho đợt bị ngắt)")
+    backend.preflight(recipe)
     batch_dir.mkdir(parents=True)
     shutil.copyfile(recipe_path, batch_dir / "recipe.yaml")
     names = list(recipe["branches"])
@@ -418,6 +419,7 @@ def resume_batch(batch_dir, backend, dry_run=False, log=print, wait=None):
                          if then["files"].get(k) != cur["files"].get(k))
         if changed:
             raise ResumeRefused(f"file đã đổi từ lúc bắt đầu đợt: {', '.join(changed)}")
+        backend.preflight(recipe)
 
         todo = next((r for r in state["runs"] if r["status"] not in ("ok", "hong")), None)
         entry = {"time": now(), "previous_status": state["status"],

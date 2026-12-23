@@ -1,4 +1,3 @@
-"""RealBackend không cần cluster: bước quá hạn phải dừng cả cây tiến trình, và down phải có audit log."""
 import ctypes
 import json
 import os
@@ -44,7 +43,6 @@ class StepTimeout(TempCase):
         self.assertEqual(self.step([str(self.tmp / "nope.exe")], 60)[0].returncode, 127)
 
     def test_grandchildren_are_stopped_and_the_log_is_released(self):
-        # bash (MSYS trên Windows) -> bash con -> python: giống sandbox.sh gọi kubectl, helm
         (self.tmp / "hb.py").write_text(HEARTBEAT)
         beat = self.tmp / "beat"
         script = f'( "{Path(sys.executable).as_posix()}" hb.py beat; true ) & wait'
@@ -52,7 +50,7 @@ class StepTimeout(TempCase):
         self.assertEqual(r.returncode, 124)
         self.assertLess(secs, 15)
         self.assertTrue(beat.exists(), "tiến trình cháu chưa kịp chạy: phép thử không có giá trị")
-        execute.archive_failed_attempt(self.run_dir, 1)  # trước đây: PermissionError trên Windows
+        execute.archive_failed_attempt(self.run_dir, 1)
         self.assertTrue((self.run_dir / "failed-attempts" / "attempt-1" / "logs" / "sandbox-up.log").is_file())
         before = beat.read_text()
         time.sleep(1)
@@ -98,7 +96,7 @@ class WindowsJobAssignment(TempCase):
                 "time.sleep(30)\n")
         init = proc._WindowsJob.__init__
 
-        def slow(job, p):  # nới rộng khoảng hở giữa lúc tạo tiến trình và lúc gắn job
+        def slow(job, p):
             time.sleep(1.5)
             init(job, p)
         with mock.patch.object(proc._WindowsJob, "__init__", slow):
@@ -113,7 +111,7 @@ class WindowsJobAssignment(TempCase):
     def stop(pid):
         try:
             os.kill(int(pid.read_text()), signal.SIGTERM)
-            time.sleep(0.5)  # để Windows nhả thư mục tạm
+            time.sleep(0.5)
         except (OSError, ValueError):
             pass
 
@@ -129,6 +127,53 @@ class WindowsJobAssignment(TempCase):
                 self.assertEqual(self.run_tree("raise SystemExit(7)", 30), 7)
                 with self.assertRaises(subprocess.TimeoutExpired):
                     self.run_tree("import time; time.sleep(30)", 1)
+
+    def test_job_handle_is_closed_when_init_raises(self):
+        from ctypes import wintypes
+        real_dll, real_popen = ctypes.WinDLL, subprocess.Popen
+        cases = (("AssignProcessToJobObject ném", RuntimeError("assign"), None, RuntimeError),
+                 ("NtResumeProcess ném", None, KeyboardInterrupt(), KeyboardInterrupt),
+                 ("NTSTATUS âm", None, -1, OSError))
+        for name, assign, resume, raised in cases:
+            jobs, closed, procs = [], [], []
+
+            def fake_assign(job, process):
+                jobs.append(job)
+                if assign:
+                    raise assign
+                return 1
+
+            def fake_resume(process):
+                if isinstance(resume, BaseException):
+                    raise resume
+                return resume
+
+            def fake_dll(dll_name, *args, **kwargs):
+                dll = real_dll(dll_name, *args, **kwargs)
+                if dll_name == "kernel32":
+                    close = dll.CloseHandle
+                    close.argtypes = [wintypes.HANDLE]
+
+                    def spy_close(handle):
+                        closed.append(handle)
+                        return close(handle)
+                    dll.CloseHandle = spy_close
+                    dll.AssignProcessToJobObject = fake_assign
+                elif dll_name == "ntdll":
+                    dll.NtResumeProcess = fake_resume
+                return dll
+
+            class Recorded(real_popen):
+                def __init__(self, *args, **kwargs):
+                    super().__init__(*args, **kwargs)
+                    procs.append(self)
+
+            with self.subTest(name), mock.patch("ctypes.WinDLL", fake_dll), mock.patch("subprocess.Popen", Recorded):
+                with self.assertRaises(raised):
+                    self.run_tree("import time; time.sleep(30)", 10)
+                self.assertEqual(len(jobs), 1)
+                self.assertEqual(closed, jobs, "handle của job phải được đóng đúng một lần")
+                self.assertIsNotNone(procs[0].returncode, "tiến trình treo chưa bị dừng và thu dọn")
 
 
 class Archive(TempCase):
@@ -157,7 +202,7 @@ class DownNeedsTheAuditLog(TempCase):
             return RealBackend().down(self.ctx).returncode
 
     def test_down(self):
-        self.assertNotEqual(self.down(), 0)            # sandbox.sh báo thành công nhưng không có file
+        self.assertNotEqual(self.down(), 0)
         self.assertNotEqual(self.down(audit=""), 0)
         self.assertEqual(self.down(audit="{}\n"), 0)
         self.assertEqual(self.down(rc=5, audit="{}\n"), 5)

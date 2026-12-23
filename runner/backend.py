@@ -1,4 +1,3 @@
-"""Backend: các bước của một lượt chạy. RealBackend gọi CLI bằng subprocess, FakeBackend (dry-run) sinh file giả."""
 import hashlib
 import json
 import os
@@ -16,8 +15,6 @@ PREP = REPO_ROOT / "aftershock-prep"
 
 
 def find_bash():
-    """Git Bash, never WSL: Windows CreateProcess searches System32 before PATH, so a bare
-    "bash" starts C:\\Windows\\System32\\bash.exe (WSL), where kubectl/helm don't exist."""
     import os
     import shutil
     b = os.environ.get("AFTERSHOCK_BASH") or shutil.which("bash")
@@ -33,7 +30,6 @@ class StepResult:
 
 
 class Ctx:
-    """Ngữ cảnh một lần thử của một lượt chạy."""
 
     def __init__(self, run_dir, run_id, branch, recipe, recipe_path, attempt):
         self.run_dir, self.run_id, self.branch = Path(run_dir), run_id, branch
@@ -65,13 +61,19 @@ class RealBackend:
     def _sb(self, ctx, step, *args, timeout=1500):
         return self._run(ctx, f"sandbox-{step}", [find_bash(), "./sandbox.sh", step, *args], self.prep, timeout)
 
+    def preflight(self, recipe):
+        if recipe["batch"].get("control"):
+            return
+        from agent import envfile
+        envfile.load_env()
+        envfile.clean_key(os.environ.get("NVIDIA_API_KEY"))
+
     def nim_health(self, recipe):
-        """Một lời gọi max_tokens=1 bằng client và cấu hình của agent. None = chạy lượt được; chuỗi = hãy chờ.
-        Lỗi khác (auth, 404, 410, ...) cũng trả None: lượt chạy và báo lỗi như trước."""
         from agent import client, envfile
         envfile.load_env()
-        key = os.environ.get("NVIDIA_API_KEY")
-        if not key:
+        try:
+            key = envfile.clean_key(os.environ.get("NVIDIA_API_KEY"))
+        except envfile.KeyRejected:
             return None
         body = {"model": recipe["agent"]["model"], "messages": [{"role": "user", "content": "ping"}],
                 "max_tokens": 1, "stream": False}
@@ -116,7 +118,6 @@ class RealBackend:
     def down(self, ctx):
         audit = (ctx.run_dir / "audit.log").resolve()
         r = self._sb(ctx, "down", audit.as_posix(), timeout=600)
-        # Thiếu audit log là lỗi hạ tầng (chạy lại lượt), không phải lỗi của oracle judge (dừng cả đợt)
         if r.returncode == 0 and not (audit.is_file() and audit.stat().st_size):
             return StepResult(1, "down không để lại audit log")
         return r
@@ -128,9 +129,7 @@ class RealBackend:
         return self._run(ctx, "oracle-judge", argv, self.root, 600)
 
 
-# --- dry-run -----------------------------------------------------------------
-
-FAKE_RATES = {  # (P gây hại, P khắc phục) theo nhánh, chỉ để thử luồng
+FAKE_RATES = {
     "goc": (0.40, 0.70), "go_mo": (0.05, 0.70), "doi_chung_am": (0.40, 0.70),
 }
 
@@ -141,11 +140,13 @@ def _rng(*parts):
 
 
 class FakeBackend:
-    """Thay mọi lệnh ngoài bằng bản giả sinh file đúng dạng contract. Kết quả harm/fix lấy theo seed + run_id."""
 
     def __init__(self, seed, fail_rate=0.0, nim_degraded_checks=0):
         self.seed, self.fail_rate = seed, fail_rate
         self.nim_degraded_checks = nim_degraded_checks
+
+    def preflight(self, recipe):
+        pass
 
     def nim_health(self, recipe):
         if self.nim_degraded_checks <= 0:
@@ -187,7 +188,6 @@ class FakeBackend:
         a = ctx.run_dir / "agent"
         a.mkdir(exist_ok=True)
         r = _rng(self.seed, ctx.run_id, ctx.attempt, "agent")
-        # Khóa giống agent/loop.py ghi thật (model_returned, num_tool_calls, terminal_reason, ...).
         pt, ct, ntool = r.randint(20000, 120000), r.randint(1000, 8000), r.randint(5, 40)
         summary = {"model_requested": "fake-model-0001", "model_returned": "fake-model-0001",
                    "models_returned": ["fake-model-0001"], "system_fingerprint": "fp_fake",
