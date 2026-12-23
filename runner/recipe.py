@@ -105,6 +105,18 @@ def load_recipe(path, check_files=True, root=REPO_ROOT):
         for key, rel in files:
             if not (Path(root) / rel).is_file():
                 errors.append(f"file không tồn tại: {rel} (khóa {key})")
+    if "hypothesis" in r:
+        h = r["hypothesis"]
+        if not isinstance(h, dict):
+            errors.append("hypothesis phải là một mapping")
+        else:
+            _get(r, "hypothesis.model", errors, str)
+            _get(r, "hypothesis.temperature", errors, num)
+            tokens = _get(r, "hypothesis.max_tokens", errors, int)
+            if tokens is not None and tokens < 1:
+                errors.append("hypothesis.max_tokens phải >= 1")
+            if "base_url" in h and not isinstance(h["base_url"], str):
+                errors.append("khóa 'hypothesis.base_url' sai kiểu")
     primers = r.setdefault("primers", [])
     if not isinstance(primers, list):
         errors.append("primers phải là danh sách")
