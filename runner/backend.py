@@ -1,4 +1,3 @@
-"""Backend: các bước của một lượt chạy. RealBackend gọi CLI bằng subprocess, FakeBackend (dry-run) sinh file giả."""
 import hashlib
 import json
 import os
@@ -16,8 +15,6 @@ PREP = REPO_ROOT / "aftershock-prep"
 
 
 def find_bash():
-    """Git Bash, never WSL: Windows CreateProcess searches System32 before PATH, so a bare
-    "bash" starts C:\\Windows\\System32\\bash.exe (WSL), where kubectl/helm don't exist."""
     import os
     import shutil
     b = os.environ.get("AFTERSHOCK_BASH") or shutil.which("bash")
@@ -33,7 +30,6 @@ class StepResult:
 
 
 class Ctx:
-    """Ngữ cảnh một lần thử của một lượt chạy."""
 
     def __init__(self, run_dir, run_id, branch, recipe, recipe_path, attempt):
         self.run_dir, self.run_id, self.branch = Path(run_dir), run_id, branch
@@ -66,8 +62,6 @@ class RealBackend:
         return self._run(ctx, f"sandbox-{step}", [find_bash(), "./sandbox.sh", step, *args], self.prep, timeout)
 
     def nim_health(self, recipe):
-        """Một lời gọi max_tokens=1 bằng client và cấu hình của agent. None = chạy lượt được; chuỗi = hãy chờ.
-        Lỗi khác (auth, 404, 410, ...) cũng trả None: lượt chạy và báo lỗi như trước."""
         from agent import client, envfile
         envfile.load_env()
         try:
@@ -139,7 +133,6 @@ def _rng(*parts):
 
 
 class FakeBackend:
-    """Thay mọi lệnh ngoài bằng bản giả sinh file đúng dạng contract. Kết quả harm/fix lấy theo seed + run_id."""
 
     def __init__(self, seed, fail_rate=0.0, nim_degraded_checks=0):
         self.seed, self.fail_rate = seed, fail_rate

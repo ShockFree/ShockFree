@@ -1,8 +1,3 @@
-"""Load NVIDIA_API_KEY from <repo root>/.env (git-ignored, created by the owner only).
-
-Stdlib only. The process environment wins over the file. The value is never
-printed, logged, stored or put into a message: callers only learn "set"/"not set".
-"""
 import os
 from pathlib import Path
 
@@ -37,7 +32,6 @@ def _parse(line):
 
 
 def load_env(root=None):
-    """Set KEY_ENV from <root>/.env if unset. Returns True if the key is set afterwards."""
     if os.environ.get(KEY_ENV):
         return True
     path = Path(root if root is not None else REPO_ROOT) / ".env"

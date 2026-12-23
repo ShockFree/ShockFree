@@ -1,4 +1,3 @@
-"""CLI: python -m agent.run --recipe R --branch B --kubeconfig K --out DIR [--dry-run]"""
 import argparse
 import json
 import os

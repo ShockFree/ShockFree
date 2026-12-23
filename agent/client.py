@@ -1,4 +1,3 @@
-"""OpenAI-compatible /chat/completions client (stdlib urllib) with error classification."""
 import json
 import time
 import urllib.error
@@ -64,7 +63,6 @@ def _post(url, key, body, timeout):
 
 
 def chat(base_url, key, body, timeout, sleep=time.sleep, on_retry=None):
-    """POST with the documented backoff. Returns (response_dict, retries_used). Raises ApiError."""
     try:
         key = envfile.clean_key(key)
     except envfile.KeyRejected as e:
