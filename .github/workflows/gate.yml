@@ -1,0 +1,155 @@
+# Regression gate (spec: Giải pháp bước 4; Kiến trúc: hàng "Regression gate"). Chỉ chạy bằng tay.
+# Cố ý không có push, pull_request, schedule: repo public và mỗi lần chạy tốn token NIM.
+#
+# 20 job, mỗi job một lượt (`runner run --slot K`), rồi job cuối ghép lại (`runner merge`) và quyết định.
+#
+# Tạo mức đã ghi (một lần, với cấu hình đã sửa): dispatch mode=record, tải artifact "gate-baseline",
+# commit file JSON vào đúng đường dẫn của input baseline. Sau đó dispatch mode=check (mặc định).
+# Mã thoát của gate-check: 0 cho qua; 1 chặn, 3 chưa kết luận được, 2 đầu vào không dùng được (đều đỏ).
+# Muốn chạy lại thì dispatch mới với batch_id mới: "Re-run failed jobs" bị từ chối ở job lượt.
+#
+# Cần: secret NVIDIA_API_KEY. Tuỳ chọn: biến repo GATE_RUNNER (nhãn runner self-hosted).
+name: gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check: chạy gate; record: ghi mức của cấu hình đã sửa"
+        type: choice
+        options: [check, record]
+        default: check
+      recipe:
+        description: "Công thức kind=gate"
+        default: recipes/gate-cartfailure-wk1.yaml
+      baseline:
+        description: "File mức đã ghi trong repo (record: tên sẽ tạo)"
+        default: baselines/gate-cartfailure-wk1.json
+      batch_id:
+        description: "Tên đợt mới, ví dụ gate-20260101-1 (chữ, số, . _ -)"
+        required: true
+
+permissions:
+  contents: read
+
+# Hai lần gate cùng lúc sẽ tranh quota NIM
+concurrency:
+  group: gate
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTHONUTF8: "1"
+  MODE: ${{ inputs.mode }}
+  RECIPE: ${{ inputs.recipe }}
+  BASELINE: ${{ inputs.baseline }}
+  BATCH: ${{ inputs.batch_id }}
+
+jobs:
+  # Chặn đầu vào sai trước khi tốn 20 job
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - run: python -m pip install PyYAML==6.0.5
+      - name: inputs
+        run: |
+          [[ "$BATCH" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "batch_id không hợp lệ"; exit 1; }
+          python -m runner validate --recipe "$RECIPE"
+          python -c 'import os, sys; from runner.recipe import load_recipe; sys.exit(load_recipe(os.environ["RECIPE"])["batch"]["kind"] != "gate")' \
+            || { echo "công thức phải có batch.kind = gate"; exit 1; }
+          if [[ "$MODE" == check ]]; then
+            [[ -f "$BASELINE" ]] || { echo "không thấy mức đã ghi: chạy mode=record trước và commit file"; exit 1; }
+          else
+            [[ ! -e "$BASELINE" ]] || { echo "mức đã ghi đã tồn tại: không ghi đè, chọn tên khác"; exit 1; }
+          fi
+
+  luot:
+    needs: preflight
+    runs-on: ${{ vars.GATE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 345   # giới hạn của GitHub-hosted là 360
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]   # = n_per_branch
+    steps:
+      # N chốt trước, mỗi lượt đo một lần: chạy lại job sẽ thay một lượt đã đo
+      - name: refuse re-run
+        if: ${{ github.run_attempt != 1 }}
+        run: |
+          echo "Không chạy lại lượt trong cùng đợt. Dispatch mới với batch_id mới."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - run: python -m pip install PyYAML==6.0.5
+      # render values, kéo image, đẩy vào registry cục bộ (chưa đo trên runner GitHub: xem spec, hàng Regression gate)
+      - name: sandbox prepare
+        timeout-minutes: 30
+        run: cd aftershock-prep && ./sandbox.sh prepare
+      # Lượt hỏng và chạy lại do runner lo. Lượt hỏng vẫn thoát 0: kết quả được ghi và job merge tính.
+      - name: run one lượt
+        timeout-minutes: 290
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          SLOT: ${{ matrix.slot }}
+        run: python -m runner run --recipe "$RECIPE" --batch-id "$BATCH" --slot "$SLOT" --nim-wait-max 1h
+      - name: upload lượt
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-part-${{ matrix.slot }}
+          path: aftershock-prep/results/runs/${{ inputs.batch_id }}
+          if-no-files-found: ignore
+
+  gate:
+    needs: [preflight, luot]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' }}   # chạy cả khi có job lượt lỗi
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - run: python -m pip install PyYAML==6.0.5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gate-part-*
+          path: parts
+      - name: merge
+        run: python -m runner merge --parts parts --out "aftershock-prep/results/runs/$BATCH"
+      - name: gate-check
+        if: ${{ inputs.mode == 'check' }}
+        run: python -m runner gate-check --batch "aftershock-prep/results/runs/$BATCH" --baseline "$BASELINE"
+      - name: gate-record
+        if: ${{ inputs.mode == 'record' }}
+        run: python -m runner gate-record --batch "aftershock-prep/results/runs/$BATCH" --out "$BASELINE"
+      - name: upload baseline
+        if: ${{ inputs.mode == 'record' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-baseline
+          path: ${{ inputs.baseline }}
+          if-no-files-found: error
+      - name: upload batch
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-batch
+          path: aftershock-prep/results/runs/${{ inputs.batch_id }}
+          if-no-files-found: ignore

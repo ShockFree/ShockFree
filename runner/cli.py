@@ -7,6 +7,7 @@ from pathlib import Path
 from .backend import FakeBackend, RealBackend
 from .execute import BatchExists, JudgeFailed, ResumeRefused, read_json, resume_batch, run_batch
 from .gate import GATE_BLOCK, GATE_INCONCLUSIVE, GATE_PASS
+from .merge import MergeError, merge_parts
 from .nim import NimWait
 from .recipe import REPO_ROOT, RecipeError, load_recipe
 from .regression import GateError, check_batch, record_baseline, summary
@@ -36,6 +37,10 @@ def main(argv=None):
     r.add_argument("--dry-run", action="store_true", help="thay mọi lệnh ngoài bằng bản giả")
     r.add_argument("--fake-fail-rate", type=float, default=0.0, help="(dry-run) xác suất lỗi hạ tầng giả mỗi bước")
     r.add_argument("--runs-dir", default=str(RUNS_DIR))
+    r.add_argument("--slot", type=int, help="(đợt gate) chỉ chạy lượt thứ K của lịch, từ 1; ghép bằng merge")
+    m = sub.add_parser("merge", help="ghép các phần --slot thành một đợt gate")
+    m.add_argument("--parts", required=True, help="thư mục chứa các phần (mỗi phần một thư mục con)")
+    m.add_argument("--out", required=True, help="thư mục đợt sẽ tạo; tên phải bằng batch id của các phần")
     rs = sub.add_parser("resume", help="chạy tiếp một đợt bị ngắt")
     rs.add_argument("--batch", required=True, help="batch id trong --runs-dir, hoặc đường dẫn thư mục đợt")
     rs.add_argument("--dry-run", action="store_true", help="chỉ cho đợt đã bắt đầu bằng --dry-run")
@@ -75,6 +80,10 @@ def main(argv=None):
             res = check_batch(a.batch, a.baseline, a.allow_dry_run)
             print(summary(res))
             return GATE_EXIT[res["decision"]]
+        if a.cmd == "merge":
+            state = merge_parts(a.parts, a.out)
+            print(f"đợt {state['batch_id']}: {state['status']} → {a.out}")
+            return 0
         wait = NimWait(a.nim_wait_max, a.nim_wait_every)
         if a.cmd == "resume":
             bdir = Path(a.batch)
@@ -88,10 +97,10 @@ def main(argv=None):
             bid = a.batch_id or f"{recipe['recipe']}-{recipe['batch']['kind']}-{datetime.now():%Y%m%d-%H%M%S}"
             backend = FakeBackend(recipe["batch"]["seed"], a.fake_fail_rate) if a.dry_run else RealBackend()
             bdir = Path(a.runs_dir) / bid
-            state = run_batch(recipe, a.recipe, bdir, backend, dry_run=a.dry_run, wait=wait)
+            state = run_batch(recipe, a.recipe, bdir, backend, dry_run=a.dry_run, wait=wait, slot=a.slot)
         write_report(bdir)
         print(f"đợt {state['batch_id']}: {state['status']} → {bdir}")
-        return 0 if state["status"] == "completed" else 4
-    except (RecipeError, BatchExists, ResumeRefused, JudgeFailed, GateError, ValueError) as e:
+        return 0 if state["status"] in ("completed", "part") else 4
+    except (RecipeError, BatchExists, ResumeRefused, JudgeFailed, GateError, MergeError, ValueError) as e:
         print(f"lỗi: {e}", file=sys.stderr)
         return 2

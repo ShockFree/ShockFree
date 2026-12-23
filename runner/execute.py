@@ -327,15 +327,22 @@ def drive(recipe, batch_dir, backend, state, wait, log):
     return state
 
 
-def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print, wait=None):
-    """Chạy cả đợt. Từ chối nếu batch_dir đã tồn tại (không bao giờ cộng thêm lượt vào đợt cũ)."""
+def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print, wait=None, slot=None):
+    """Chạy cả đợt. Từ chối nếu batch_dir đã tồn tại (không bao giờ cộng thêm lượt vào đợt cũ).
+
+    slot=K (chỉ đợt gate): chỉ chạy lượt thứ K của lịch, cho matrix CI mỗi job một lượt. Thư mục kết quả có
+    status 'part' nên gate-check và resume đều từ chối; `runner merge` ghép các phần thành đợt (merge.py)."""
     batch_dir = Path(batch_dir)
+    b = recipe["batch"]
+    if slot is not None:
+        total = b["n_per_branch"] * len(recipe["branches"])
+        if b["kind"] != "gate" or not 1 <= slot <= total:
+            raise ValueError(f"--slot chỉ dùng cho đợt kind=gate, từ 1 đến {total} (kind={b['kind']}, slot={slot})")
     if batch_dir.exists():
         raise BatchExists(f"thư mục đợt đã tồn tại: {batch_dir} (không chạy thêm vào đợt cũ; "
                           f"đổi --batch-id, hoặc dùng resume cho đợt bị ngắt)")
     batch_dir.mkdir(parents=True)
     shutil.copyfile(recipe_path, batch_dir / "recipe.yaml")
-    b = recipe["batch"]
     names = list(recipe["branches"])
     n = b["n_per_branch"]
     schedule = make_schedule(names, n, b["seed"])
@@ -348,9 +355,15 @@ def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print,
              "seed": b["seed"], "n_per_branch": n, "branches": names, "order": schedule,
              "status": "running", "started_at": now(), "ended_at": None, "cancel_reason": None,
              "error": None, "code": code_version(recipe, batch_dir), "resumes": [], "nim_waits": [], "runs": runs}
+    if slot is not None:
+        state.update(slot=slot, runs=[runs[slot - 1]])
     with batch_lock(batch_dir):
         write_json(batch_dir / "batch.json", state)
-        return drive(recipe, batch_dir, backend, state, wait, log)
+        drive(recipe, batch_dir, backend, state, wait, log)
+        if slot is not None and state["status"] == "completed":
+            state["status"] = "part"
+            write_json(batch_dir / "batch.json", state)
+        return state
 
 
 def resume_batch(batch_dir, backend, dry_run=False, log=print, wait=None):
