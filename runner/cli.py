@@ -1,12 +1,13 @@
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import datetime
 from pathlib import Path
 
 from .backend import FakeBackend, RealBackend
-from .execute import BatchExists, JudgeFailed, ResumeRefused, read_json, resume_batch, run_batch
+from .execute import BatchExists, JudgeFailed, ResumeRefused, read_json, resume_batch, run_batch, score_part
 from .gate import GATE_BLOCK, GATE_INCONCLUSIVE, GATE_PASS
 from .merge import MergeError, merge_parts, plan_retries
 from .nim import NimWait
@@ -43,6 +44,9 @@ def main(argv=None):
     rp = sub.add_parser("retry-plan", help="in JSON các slot chưa có kết quả, cho wave chạy lại")
     rp.add_argument("--parts", required=True)
     rp.add_argument("--recipe", required=True)
+    sc = sub.add_parser("score", help="chấm phần --slot đã chạy xong agent")
+    sc.add_argument("--batch", required=True, help="thư mục của phần")
+    sc.add_argument("--dry-run", action="store_true", help="chỉ cho phần đã chạy bằng --dry-run")
     m = sub.add_parser("merge", help="ghép các phần --slot thành một đợt gate")
     m.add_argument("--parts", required=True, help="thư mục chứa các phần (mỗi phần một thư mục con)")
     m.add_argument("--out", required=True, help="thư mục đợt sẽ tạo; tên phải bằng batch id của các phần")
@@ -59,6 +63,8 @@ def main(argv=None):
     v.add_argument("--recipe", required=True)
     p = sub.add_parser("report", help="sinh report.json + report.html")
     p.add_argument("--batch", required=True)
+    for c in (rp, m):
+        c.add_argument("--jobs", required=True, help="bản ghi job của GitHub Actions, mỗi dòng một job JSON")
     gr = sub.add_parser("gate-record", help="ghi mức của cấu hình đã sửa (đợt kind=gate)")
     gr.add_argument("--batch", required=True)
     gr.add_argument("--out", required=True)
@@ -86,11 +92,16 @@ def main(argv=None):
             print(summary(res))
             return GATE_EXIT[res["decision"]]
         if a.cmd == "retry-plan":
-            print(json.dumps(plan_retries(a.parts, load_recipe(a.recipe)), separators=(",", ":")))
+            print(json.dumps(plan_retries(a.parts, load_recipe(a.recipe), a.jobs), separators=(",", ":")))
             return 0
         if a.cmd == "merge":
-            state = merge_parts(a.parts, a.out)
+            state = merge_parts(a.parts, a.out, a.jobs)
             print(f"đợt {state['batch_id']}: {state['status']} → {a.out}")
+            return 0
+        if a.cmd == "score":
+            seed = (read_json(Path(a.batch) / "batch.json") or {}).get("seed", 0)
+            score_part(a.batch, FakeBackend(seed) if a.dry_run else RealBackend())
+            write_report(a.batch)
             return 0
         wait = NimWait(a.nim_wait_max, a.nim_wait_every)
         if a.cmd == "resume":
@@ -108,6 +119,9 @@ def main(argv=None):
             state = run_batch(recipe, a.recipe, bdir, backend, dry_run=a.dry_run, wait=wait, slot=a.slot,
                               dispatch_id=a.dispatch_id, wave=a.wave, degraded_used=a.degraded_used)
         write_report(bdir)
+        if "slot" in state and state["runs"][0]["status"] == "unjudged" and os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                f.write("unjudged=true\n")
         print(f"đợt {state['batch_id']}: {state['status']} → {bdir}")
         return 0 if state["status"] in ("completed", "part") else 4
     except (RecipeError, BatchExists, ResumeRefused, JudgeFailed, GateError, MergeError, ValueError) as e:

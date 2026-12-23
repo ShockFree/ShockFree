@@ -1,13 +1,18 @@
+import json
+import re
 import shutil
 from pathlib import Path
 
 from .execute import MAX_RERUNS, cancel_if_too_many_hong, read_json, write_json
+from .nim import MAX_UNCOUNTED_DEGRADED
 from .report import write_report
 
 MUST_MATCH_ACROSS_PARTS = ("dispatch_id", "batch_id", "recipe", "kind", "dry_run", "seed", "n_per_branch", "branches",
                            "order", "code")
 STATUSES_THAT_STOP_THE_MERGE = ("stopped_judge_error", "crashed")
 WAVES = range(1, MAX_RERUNS + 2)
+SCORE_STEP = "score the attempt"
+JOB_ID = re.compile(r"attempt slot (\d+) wave (\d+)")
 
 
 class MergeError(Exception):
@@ -25,19 +30,51 @@ def _read_parts(parts_dir):
     return parts
 
 
-def plan_retries(parts_dir, recipe):
+def _step_started(step):
+    return step.get("conclusion") != "skipped" and step.get("status") not in ("queued", "pending")
+
+
+def _scored_according_to_jobs(jobs_file, total):
+    try:
+        jobs = [json.loads(line) for line in Path(jobs_file).read_text(encoding="utf-8").splitlines() if line.strip()]
+    except (OSError, ValueError) as e:
+        raise MergeError(f"không đọc được bản ghi job {jobs_file}: {e}") from e
+    recorded, scored = set(), set()
+    for job in jobs:
+        m = JOB_ID.search(job.get("name") or "")
+        if not m:
+            continue
+        key = (int(m[1]), int(m[2]))
+        recorded.add(key)
+        if any(s.get("name") == SCORE_STEP and _step_started(s) for s in job.get("steps") or []):
+            scored.add(key)
+    unknown = [slot for slot in range(1, total + 1) if (slot, WAVES[0]) not in recorded]
+    if unknown:
+        raise MergeError(f"không có bản ghi job cho slot {', '.join(map(str, unknown))}: không biết lượt đã chấm chưa")
+    return scored
+
+
+def plan_retries(parts_dir, recipe, jobs_file):
     total = recipe["batch"]["n_per_branch"] * len(recipe["branches"])
-    settled, degraded_used = set(), {}
-    for _, st in _read_parts(parts_dir):
-        run = st["runs"][0]
-        if run["status"] == "ok" or st["status"] in STATUSES_THAT_STOP_THE_MERGE:
+    settled = {slot for slot, _ in _scored_according_to_jobs(jobs_file, total)}
+    by_slot = {}
+    for part in _read_parts(parts_dir):
+        st = part[1]
+        if st["runs"][0]["status"] == "ok" or st["status"] in STATUSES_THAT_STOP_THE_MERGE:
             settled.add(st["slot"])
-        uncounted = sum(1 for a in run["attempts"] if a.get("degraded") and not a["counted"])
-        degraded_used[st["slot"]] = degraded_used.get(st["slot"], 0) + uncounted
-    return [{"slot": k, "degraded_used": degraded_used.get(k, 0)} for k in range(1, total + 1) if k not in settled]
+        by_slot.setdefault(st["slot"], {})[st.get("wave")] = part
+    plan = []
+    for slot in range(1, total + 1):
+        if slot in settled:
+            continue
+        uncounted = 0
+        for _, part in sorted(by_slot.get(slot, {}).items()):
+            uncounted += sum(not a["counted"] for a in _attempts_of_wave(part, uncounted))
+        plan.append({"slot": slot, "degraded_used": uncounted})
+    return plan
 
 
-def _attempts_of_wave(part):
+def _attempts_of_wave(part, uncounted_before):
     if part is None:
         return [{"started_at": None, "ended_at": None, "ok": False, "reason": "no_part", "counted": True}]
     _, st = part
@@ -46,8 +83,12 @@ def _attempts_of_wave(part):
     died_before_recording = (run["status"] not in ("ok", "hong")
                              and not any(a["counted"] and not a["ok"] for a in attempts))
     if died_before_recording:
-        attempts.append({"started_at": run.get("started_at"), "ended_at": None, "ok": False,
-                         "reason": f"part_{st['status']}", "counted": True})
+        attempt = {"started_at": run.get("started_at"), "ended_at": None, "ok": False,
+                   "reason": f"part_{st['status']}", "counted": True}
+        if st["status"] == "paused_nim_unavailable":
+            uncounted = uncounted_before + sum(not a["counted"] for a in attempts)
+            attempt.update(degraded=True, counted=uncounted >= MAX_UNCOUNTED_DEGRADED)
+        attempts.append(attempt)
     return attempts
 
 
@@ -76,7 +117,7 @@ def _combine_waves(slot, run_id, block, branch, waves):
     for wave in WAVES if not measured else range(1, measured[0] + 1):
         part = waves.get(wave)
         offset = len(attempts)
-        for a in _attempts_of_wave(part):
+        for a in _attempts_of_wave(part, sum(not x["counted"] for x in attempts)):
             attempts.append(a | {"n": len(attempts) + 1})
         if part:
             copies.append((part[0] / run_id, offset, len(attempts), bool(measured) and wave == measured[0]))
@@ -90,7 +131,7 @@ def _combine_waves(slot, run_id, block, branch, waves):
     return run, copies
 
 
-def merge_parts(parts_dir, out):
+def merge_parts(parts_dir, out, jobs_file):
     out = Path(out)
     if out.exists():
         raise MergeError(f"thư mục đợt đã tồn tại: {out}")
@@ -125,6 +166,11 @@ def merge_parts(parts_dir, out):
         if [r["run_id"] for r in st["runs"]] != [expected]:
             raise MergeError(f"{d}: slot {slot} phải có đúng một lượt run_id {expected}")
         waves[wave] = (d, st)
+
+    for slot, wave in sorted(_scored_according_to_jobs(jobs_file, len(planned))):
+        part = by_slot.get(slot, {}).get(wave)
+        if not part or part[1]["runs"][0]["status"] != "ok":
+            raise MergeError(f"slot {slot}, wave {wave}: job đã chấm nhưng artifact mất hoặc không có kết quả")
 
     runs, copies = [], []
     for slot, (block, br) in enumerate(planned, 1):

@@ -36,7 +36,7 @@ env:
 
 jobs:
   luot:
-    name: one attempt
+    name: attempt slot ${{ inputs.slot }} wave ${{ inputs.wave }}
     runs-on: ${{ vars.GATE_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 345
     steps:
@@ -56,6 +56,7 @@ jobs:
         timeout-minutes: 30
         run: cd aftershock-prep && bash sandbox.sh prepare
       - name: run one lượt, a failed attempt is recorded and exits 0
+        id: run
         timeout-minutes: 290
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
@@ -66,6 +67,10 @@ jobs:
         run: >-
           python -m runner run --recipe "$RECIPE" --batch-id "$BATCH" --slot "$SLOT" --nim-wait-max 1h
           --dispatch-id "$DISPATCH" --wave "$WAVE" --degraded-used "$DEGRADED_USED"
+      - name: score the attempt
+        if: ${{ steps.run.outputs.unjudged == 'true' }}
+        timeout-minutes: 15
+        run: python -m runner score --batch "aftershock-prep/results/runs/$BATCH"
       - name: upload lượt
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

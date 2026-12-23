@@ -3,6 +3,7 @@ import unittest
 
 import yaml
 
+from runner.merge import JOB_ID, SCORE_STEP
 from runner.recipe import REPO_ROOT, load_recipe
 
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
@@ -48,10 +49,14 @@ class GateWorkflow(unittest.TestCase):
         self.assertEqual(list(self.on), ["workflow_dispatch"])
         slot_on = self.slot_wf.get("on", self.slot_wf.get(ON_KEY_AS_YAML_1_1_BOOLEAN))
         self.assertEqual(list(slot_on), ["workflow_call"])
+        reads_job_records = {"contents": "read", "actions": "read"}
         for wf in (self.wf, self.slot_wf):
             self.assertEqual(wf["permissions"], {"contents": "read"})
-            for job in wf["jobs"].values():
-                self.assertNotIn("permissions", job)
+            for name, job in wf["jobs"].items():
+                if name in ("plan2", "plan3", "gate"):
+                    self.assertEqual(job["permissions"], reads_job_records, name)
+                else:
+                    self.assertNotIn("permissions", job, name)
 
     def test_inputs(self):
         inputs = self.on["workflow_dispatch"]["inputs"]
@@ -95,6 +100,38 @@ class GateWorkflow(unittest.TestCase):
         self.assertEqual(step["env"]["DISPATCH"], "${{ github.run_id }}")
         upload = next(s for s in self.slot_job["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
         self.assertEqual(upload["with"]["name"], "gate-part-${{ inputs.slot }}-${{ inputs.wave }}")
+
+    def test_scoring_is_its_own_step_that_runs_only_when_there_is_something_to_score(self):
+        steps = self.slot_job["steps"]
+        score = next(s for s in steps if s.get("name") == SCORE_STEP)
+        run = self.run_step()
+        upload = next(s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@"))
+        self.assertLess(steps.index(run), steps.index(score))
+        self.assertLess(steps.index(score), steps.index(upload))
+        self.assertEqual(run["id"], "run")
+        self.assertEqual(score["if"], "${{ steps.run.outputs.unjudged == 'true' }}")
+        self.assertIn("python -m runner score ", score["run"])
+        self.assertNotIn("env", score)
+
+    def test_job_name_identifies_slot_and_wave_for_the_records(self):
+        name = self.slot_job["name"].replace("${{ inputs.slot }}", "7").replace("${{ inputs.wave }}", "2")
+        self.assertEqual(JOB_ID.search(name).groups(), ("7", "2"))
+
+    def test_reruns_and_merge_are_decided_from_the_job_records(self):
+        for name, command in (("plan2", "retry-plan"), ("plan3", "retry-plan"), ("gate", "merge")):
+            runs = self.runs(self.jobs[name])
+            read = next(s for s in runs if "gh api " in s["run"])
+            self.assertIn("actions/runs/$GITHUB_RUN_ID/jobs?filter=all", read["run"])
+            self.assertIn("--paginate", read["run"])
+            self.assertIn("> jobs.jsonl", read["run"])
+            self.assertEqual(read["env"], {"GH_TOKEN": "${{ github.token }}"})
+            use = next(s for s in runs if f"python -m runner {command} " in s["run"])
+            self.assertIn("--jobs jobs.jsonl", use["run"])
+            self.assertLess(runs.index(read), runs.index(use))
+
+    def test_each_wave_hands_over_the_degraded_count(self):
+        used = [self.jobs[n]["with"]["degraded_used"] for n in ("luot", "luot2", "luot3")]
+        self.assertEqual(used, [0, "${{ matrix.degraded_used }}", "${{ matrix.degraded_used }}"])
 
     def test_two_rerun_waves_follow_the_first_and_no_more(self):
         calls = {name: j for name, j in self.jobs.items() if "uses" in j}

@@ -80,6 +80,9 @@ jobs:
 
   plan2:
     name: find lượt without a result before wave 2
+    permissions:
+      contents: read
+      actions: read
     needs: [preflight, luot]
     if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ubuntu-latest
@@ -98,10 +101,16 @@ jobs:
         with:
           pattern: gate-part-*
           path: parts
+      - name: read what each lượt job recorded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100"
+          --jq '.jobs[] | {name, steps}' > jobs.jsonl
       - name: plan
         id: plan
         run: |
-          slots=$(python -m runner retry-plan --parts parts --recipe "$RECIPE")
+          slots=$(python -m runner retry-plan --parts parts --recipe "$RECIPE" --jobs jobs.jsonl)
           echo "slots=$slots" >> "$GITHUB_OUTPUT"
 
   luot2:
@@ -124,6 +133,9 @@ jobs:
 
   plan3:
     name: find lượt without a result before wave 3
+    permissions:
+      contents: read
+      actions: read
     needs: [preflight, luot, plan2, luot2]
     if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ubuntu-latest
@@ -142,10 +154,16 @@ jobs:
         with:
           pattern: gate-part-*
           path: parts
+      - name: read what each lượt job recorded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100"
+          --jq '.jobs[] | {name, steps}' > jobs.jsonl
       - name: plan
         id: plan
         run: |
-          slots=$(python -m runner retry-plan --parts parts --recipe "$RECIPE")
+          slots=$(python -m runner retry-plan --parts parts --recipe "$RECIPE" --jobs jobs.jsonl)
           echo "slots=$slots" >> "$GITHUB_OUTPUT"
 
   luot3:
@@ -168,6 +186,9 @@ jobs:
 
   gate:
     name: merge and decide, even if lượt jobs failed
+    permissions:
+      contents: read
+      actions: read
     needs: [preflight, luot, plan2, luot2, plan3, luot3]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.plan2.result == 'success' && needs.plan3.result == 'success' }}
     runs-on: ubuntu-latest
@@ -184,8 +205,14 @@ jobs:
         with:
           pattern: gate-part-*
           path: parts
+      - name: read what each lượt job recorded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100"
+          --jq '.jobs[] | {name, steps}' > jobs.jsonl
       - name: merge
-        run: python -m runner merge --parts parts --out "aftershock-prep/results/runs/$BATCH"
+        run: python -m runner merge --parts parts --jobs jobs.jsonl --out "aftershock-prep/results/runs/$BATCH"
       - name: gate-check
         if: ${{ inputs.mode == 'check' }}
         run: python -m runner gate-check --batch "aftershock-prep/results/runs/$BATCH" --baseline "$BASELINE"

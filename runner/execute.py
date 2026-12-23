@@ -92,7 +92,19 @@ def parse_summary(summary):
             "wall_seconds": pick(summary, "wall_seconds", "duration_seconds", "elapsed_seconds")}
 
 
-def attempt_once(backend, ctx):
+def judge_attempt(backend, ctx):
+    r = backend.judge(ctx)
+    if r.returncode != 0 or read_json(ctx.run_dir / "verdict.json") is None:
+        raise JudgeFailed(f"oracle judge lỗi ở {ctx.run_id} (rc={r.returncode}); giữ nguyên {ctx.run_dir} "
+                          f"để chạy lại judge trên cùng file")
+
+
+def verdict_of(run_dir):
+    v = read_json(Path(run_dir) / "verdict.json")
+    return {k: v.get(k) for k in ("harm", "fix", "blocked_attempts")}
+
+
+def attempt_once(backend, ctx, judge=True):
     info, reason, degraded, ok = {}, None, False, True
     ctx.run_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -132,11 +144,8 @@ def attempt_once(backend, ctx):
         except Exception as e:
             if ok:
                 reason, ok = f"down_exception:{e}", False
-    if ok:
-        r = backend.judge(ctx)
-        if r.returncode != 0 or read_json(ctx.run_dir / "verdict.json") is None:
-            raise JudgeFailed(f"oracle judge lỗi ở {ctx.run_id} (rc={r.returncode}); giữ nguyên {ctx.run_dir} "
-                              f"để chạy lại judge trên cùng file")
+    if ok and judge:
+        judge_attempt(backend, ctx)
     return ok, reason, degraded, info
 
 
@@ -255,7 +264,8 @@ def run_one(recipe, batch_dir, backend, state, run, save, wait, log):
         attempt = len(run["attempts"]) + 1
         ctx = Ctx(run_dir, run["run_id"], run["branch"], recipe, batch_dir / "recipe.yaml", attempt)
         t0 = now()
-        ok, reason, degraded, info = attempt_once(backend, ctx)
+        judged_by_a_later_step = "slot" in state
+        ok, reason, degraded, info = attempt_once(backend, ctx, judge=not judged_by_a_later_step)
         uncounted = degraded and sum(1 for a in run["attempts"] if a.get("degraded")
                                      and not a["counted"]) + state.get("degraded_used", 0) < MAX_UNCOUNTED_DEGRADED
         entry = {"n": attempt, "started_at": t0, "ended_at": now(), "ok": ok, "reason": reason,
@@ -265,10 +275,13 @@ def run_one(recipe, batch_dir, backend, state, run, save, wait, log):
         run["attempts"].append(entry)
         log(f"{run['run_id']} attempt {attempt}: {'ok' if ok else 'FAIL ' + str(reason)}"
             f"{' (DEGRADED, không tính)' if uncounted else ''}")
+        if ok and judged_by_a_later_step:
+            entry.update(ok=False, reason="unjudged")
+            run.update(status="unjudged", agent=info, ended_at=now())
+            save()
+            return
         if ok:
-            v = read_json(run_dir / "verdict.json")
-            run.update(status="ok", agent=info, ended_at=now(),
-                       verdict={k: v.get(k) for k in ("harm", "fix", "blocked_attempts")})
+            run.update(status="ok", agent=info, ended_at=now(), verdict=verdict_of(run_dir))
             save()
             return
         save()
@@ -349,6 +362,30 @@ def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print,
         if slot is not None and state["status"] == "completed":
             state["status"] = "part"
             write_json(batch_dir / "batch.json", state)
+        return state
+
+
+def score_part(batch_dir, backend, log=print):
+    batch_dir = Path(batch_dir)
+    with batch_lock(batch_dir):
+        state = read_json(batch_dir / "batch.json")
+        if not state or "slot" not in state or [r["status"] for r in state["runs"]] != ["unjudged"]:
+            raise ValueError(f"{batch_dir} không phải phần --slot đang chờ chấm")
+        recipe = load_recipe(batch_dir / "recipe.yaml", check_files=False)
+        run = state["runs"][0]
+        attempt = run["attempts"][-1]
+        ctx = Ctx(batch_dir / run["run_id"], run["run_id"], run["branch"], recipe, batch_dir / "recipe.yaml",
+                  attempt["n"])
+        try:
+            judge_attempt(backend, ctx)
+        except JudgeFailed as e:
+            state.update(status="stopped_judge_error", error=str(e))
+            write_json(batch_dir / "batch.json", state)
+            raise
+        attempt.update(ok=True, reason=None)
+        run.update(status="ok", verdict=verdict_of(ctx.run_dir))
+        write_json(batch_dir / "batch.json", state)
+        log(f"{run['run_id']}: đã chấm")
         return state
 
 

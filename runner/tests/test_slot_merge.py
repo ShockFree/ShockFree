@@ -1,23 +1,38 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from runner import regression
-from runner.backend import FakeBackend
+from runner.backend import FakeBackend, StepResult
 from runner.cli import main
-from runner.execute import ResumeRefused, read_json, resume_batch, run_batch, write_json
+from runner.execute import JudgeFailed, ResumeRefused, read_json, resume_batch, run_batch, score_part, write_json
 from runner.gate import GATE_BLOCK, GATE_INCONCLUSIVE, GATE_PASS, N_GATE
-from runner.merge import MergeError, merge_parts, plan_retries
+from runner.merge import SCORE_STEP, MergeError, merge_parts, plan_retries
+from runner.nim import NimWait
 from runner.recipe import REPO_ROOT, load_recipe
 
 from .test_regression import GATE_RECIPE, CountingBackend
 from .test_resume import AgentError, Interrupting
 
 quiet = lambda *_: None
+
+
+SUCCEEDED = {"status": "completed", "conclusion": "success"}
+FAILED = {"status": "completed", "conclusion": "failure"}
+RUNNING = {"status": "in_progress", "conclusion": None}
+SKIPPED = {"status": "completed", "conclusion": "skipped"}
+PENDING = {"status": "pending", "conclusion": None}
+
+
+class BrokenJudge(FakeBackend):
+    def judge(self, ctx):
+        return StepResult(1)
 
 
 class SlotCase(unittest.TestCase):
@@ -27,11 +42,13 @@ class SlotCase(unittest.TestCase):
         self.tmp = Path(t.name)
 
     def part(self, slot, harm=0, fix=15, hong=0, recipe=GATE_RECIPE, batch_id="g1", where="parts",
-             dispatch_id="100", wave=1, backend=None, degraded_used=0):
+             dispatch_id="100", wave=1, backend=None, degraded_used=0, score=True, wait=None):
         d = self.tmp / f"job{where}{slot}-{wave}" / batch_id
         backend = backend or CountingBackend(harm, fix, hong)
-        run_batch(load_recipe(recipe), recipe, d, backend, dry_run=True, log=quiet, slot=slot,
-                  dispatch_id=dispatch_id, wave=wave, degraded_used=degraded_used)
+        state = run_batch(load_recipe(recipe), recipe, d, backend, dry_run=True, log=quiet, slot=slot,
+                          dispatch_id=dispatch_id, wave=wave, degraded_used=degraded_used, wait=wait)
+        if score and state["runs"][0]["status"] == "unjudged":
+            score_part(d, backend, log=quiet)
         dest = self.tmp / where / f"gate-part-{slot}-{wave}"
         shutil.copytree(d, dest)
         return dest
@@ -41,8 +58,33 @@ class SlotCase(unittest.TestCase):
             self.part(s, **kw)
         return self.tmp / "parts"
 
-    def merge(self, parts=None, name="g1"):
-        return merge_parts(parts or self.tmp / "parts", self.tmp / "out" / name)
+    def records(self, parts=None, score_steps=None, without=()):
+        parts = parts or self.tmp / "parts"
+        steps = {(slot, 1): SKIPPED for slot in range(1, N_GATE + 1)}
+        for f in [*parts.glob("batch.json"), *parts.glob("*/batch.json")]:
+            st = read_json(f)
+            key = (st["slot"], st["wave"])
+            if st["runs"][0]["status"] == "ok":
+                steps[key] = SUCCEEDED
+            else:
+                steps.setdefault(key, SKIPPED)
+        steps.update(score_steps or {})
+        lines = [json.dumps({"name": f"lượt {slot}, wave {wave} / attempt slot {slot} wave {wave}",
+                             "steps": [{"name": "Set up job", **SUCCEEDED}]
+                             + ([{"name": SCORE_STEP, **step}] if step else [])})
+                 for (slot, wave), step in steps.items() if (slot, wave) not in without]
+        lines.append(json.dumps({"name": "find lượt without a result before wave 2", "steps": []}))
+        out = self.tmp / "jobs.jsonl"
+        out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return out
+
+    def merge(self, parts=None, name="g1", **records):
+        parts = parts or self.tmp / "parts"
+        return merge_parts(parts, self.tmp / "out" / name, self.records(parts, **records))
+
+    def plan(self, parts=None, **records):
+        parts = parts or self.tmp / "parts"
+        return plan_retries(parts, load_recipe(GATE_RECIPE), self.records(parts, **records))
 
     def check(self, name="g1", harm=0, fix=15):
         base = self.tmp / "base.json"
@@ -162,20 +204,18 @@ class Merge(SlotCase):
         self.part(2, backend=AgentError(1, 2))
         broken = self.part(3)
         self.edit(broken, lambda st: st.update(status="stopped_judge_error"))
-        recipe = load_recipe(GATE_RECIPE)
-        self.assertEqual(plan_retries(self.tmp / "parts", recipe), [{"slot": 1, "degraded_used": 0}])
+        self.assertEqual(self.plan(), [{"slot": 1, "degraded_used": 0}])
         cut = self.tmp / "parts" / "gate-part-2-1"
         self.edit(cut, lambda st: (st.update(status="running"), st["runs"][0].update(status="running",
                                                                                    attempts=st["runs"][0]["attempts"][:2])))
-        self.assertEqual(plan_retries(self.tmp / "parts", recipe),
-                         [{"slot": 1, "degraded_used": 0}, {"slot": 2, "degraded_used": 2}])
-        self.assertEqual(len(plan_retries(self.tmp / "nothing", recipe)), N_GATE)
+        self.assertEqual(self.plan(), [{"slot": 1, "degraded_used": 0}, {"slot": 2, "degraded_used": 2}])
+        self.assertEqual(len(self.plan(self.tmp / "nothing")), N_GATE)
 
     def test_missing_parts_count_as_hong(self):
         self.parts(range(1, 19), harm=1, fix=15)
         st = self.merge()
         self.assertEqual([r["status"] for r in st["runs"][-2:]], ["hong", "hong"])
-        self.assertEqual([a["reason"] for a in st["runs"][-1]["attempts"]], ["no_part"] * 3)
+        self.assertEqual([(a["reason"], a["counted"]) for a in st["runs"][-1]["attempts"]], [("no_part", True)] * 3)
         self.assertEqual(st["status"], "completed")
         self.assertEqual(self.check()["decision"], GATE_INCONCLUSIVE)
 
@@ -222,6 +262,13 @@ class Merge(SlotCase):
         with self.assertRaisesRegex(MergeError, "recipe.yaml"):
             self.merge()
 
+    def test_refuses_parts_that_all_lack_a_dispatch_id(self):
+        self.parts()
+        for part in (self.tmp / "parts").iterdir():
+            self.edit(part, lambda st: st.pop("dispatch_id"))
+        with self.assertRaisesRegex(MergeError, "thiếu dispatch_id"):
+            self.merge()
+
     def test_refuses_two_parts_for_one_slot(self):
         self.parts()
         self.part(3, where="again")
@@ -243,6 +290,110 @@ class Merge(SlotCase):
         self.assertEqual(self.merge(part)["runs"][0]["status"], "ok")
 
 
+class Scoring(SlotCase):
+    def test_a_slot_run_leaves_scoring_to_its_own_step(self):
+        part = self.part(1, score=False)
+        st = read_json(part / "batch.json")
+        self.assertEqual((st["status"], st["runs"][0]["status"]), ("part", "unjudged"))
+        self.assertFalse((part / "b01-go_mo" / "verdict.json").exists())
+        st = score_part(part, CountingBackend(1, 0), log=quiet)
+        run = st["runs"][0]
+        self.assertEqual((st["status"], run["status"], run["verdict"]["harm"]), ("part", "ok", True))
+        self.assertEqual([(a["ok"], a["reason"]) for a in run["attempts"]], [(True, None)])
+        with self.assertRaises(ValueError):
+            score_part(part, CountingBackend(1, 0), log=quiet)
+
+    def test_judge_error_is_kept_and_stops_the_merge(self):
+        part = self.part(1, score=False)
+        with self.assertRaises(JudgeFailed):
+            score_part(part, BrokenJudge(1), log=quiet)
+        self.assertEqual(read_json(part / "batch.json")["status"], "stopped_judge_error")
+        with self.assertRaisesRegex(MergeError, "stopped_judge_error"):
+            self.merge()
+
+    def test_an_attempt_never_scored_is_a_used_attempt_and_is_rerun(self):
+        self.parts(range(2, N_GATE + 1))
+        self.part(1, score=False)
+        self.assertEqual(self.plan(), [{"slot": 1, "degraded_used": 0}])
+        run = self.merge()["runs"][0]
+        self.assertEqual((run["status"], [a["reason"] for a in run["attempts"]]),
+                         ("hong", ["unjudged", "no_part", "no_part"]))
+
+    def test_cli_tells_the_workflow_whether_there_is_something_to_score(self):
+        for slot, rate, expected in ((1, "0", "unjudged=true\n"), (2, "1", "")):
+            out = self.tmp / f"output{slot}"
+            out.write_text("", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(out)}), \
+                    contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO(), "utf-8")):
+                main(["run", "--recipe", str(GATE_RECIPE), "--batch-id", "g1", "--slot", str(slot), "--dry-run",
+                      "--dispatch-id", "100", "--fake-fail-rate", rate, "--runs-dir", str(self.tmp / f"r{slot}")])
+            self.assertEqual(out.read_text(encoding="utf-8"), expected)
+
+
+class RerunFollowsTheJobRecords(SlotCase):
+    def lose(self, slot):
+        self.parts()
+        shutil.rmtree(self.tmp / "parts" / f"gate-part-{slot}-1")
+
+    def test_a_scored_run_with_a_lost_artifact_is_not_rerun_and_fails_the_gate(self):
+        self.lose(1)
+        for step in (SUCCEEDED, FAILED, RUNNING):
+            lost = {(1, 1): step}
+            self.assertEqual(self.plan(score_steps=lost), [])
+            with self.assertRaisesRegex(MergeError, "slot 1"):
+                self.merge(score_steps=lost)
+        self.assertFalse((self.tmp / "out" / "g1").exists())
+
+    def test_a_job_that_never_reached_scoring_is_rerun(self):
+        self.lose(1)
+        for step in (SKIPPED, PENDING, None):
+            self.assertEqual(self.plan(score_steps={(1, 1): step}), [{"slot": 1, "degraded_used": 0}])
+
+    def test_a_scored_job_whose_artifact_is_unscored_fails_the_gate(self):
+        self.parts(range(2, N_GATE + 1))
+        self.part(1, score=False)
+        with self.assertRaisesRegex(MergeError, "slot 1"):
+            self.merge(score_steps={(1, 1): SUCCEEDED})
+
+    def test_a_slot_without_a_job_record_is_an_error_not_a_rerun(self):
+        self.parts()
+        for call in (self.plan, self.merge):
+            with self.assertRaisesRegex(MergeError, "slot 3"):
+                call(without={(3, 1)})
+
+    def test_lost_artifact_exits_2_from_the_cli(self):
+        self.lose(1)
+        jobs = self.records(score_steps={(1, 1): SUCCEEDED})
+        with contextlib.redirect_stderr(io.TextIOWrapper(io.BytesIO(), "utf-8")):
+            code = main(["merge", "--parts", str(self.tmp / "parts"), "--out", str(self.tmp / "out" / "g1"),
+                         "--jobs", str(jobs)])
+        self.assertEqual(code, 2)
+
+
+class NimPause(SlotCase):
+    def paused(self, slot=1, wave=1):
+        return self.part(slot, wave=wave, backend=FakeBackend(1, nim_degraded_checks=99), wait=NimWait(0, 1))
+
+    def test_a_pause_before_any_attempt_is_not_counted(self):
+        self.parts(range(2, N_GATE + 1))
+        part = self.paused()
+        self.assertEqual(read_json(part / "batch.json")["status"], "paused_nim_unavailable")
+        self.assertEqual(self.plan(), [{"slot": 1, "degraded_used": 1}])
+        run = self.merge()["runs"][0]
+        self.assertEqual([(a["reason"], a["counted"]) for a in run["attempts"]],
+                         [("part_paused_nim_unavailable", False), ("no_part", True), ("no_part", True)])
+
+    def test_after_three_uncounted_attempts_a_pause_counts(self):
+        self.parts(range(2, N_GATE + 1))
+        degraded = {"ok": False, "reason": "agent_infra_error:bad_request", "counted": False, "degraded": True}
+        self.edit(self.paused(), lambda st: st["runs"][0].update(attempts=[dict(degraded, n=n) for n in (1, 2)]))
+        self.paused(wave=2)
+        self.paused(wave=3)
+        run = self.merge()["runs"][0]
+        self.assertEqual([a["counted"] for a in run["attempts"]], [False, False, False, True, True])
+        self.assertEqual(self.plan(), [{"slot": 1, "degraded_used": 3}])
+
+
 class Cli(SlotCase):
     def cli(self, *argv):
         out, err = io.TextIOWrapper(io.BytesIO(), "utf-8"), io.TextIOWrapper(io.BytesIO(), "utf-8")
@@ -256,13 +407,16 @@ class Cli(SlotCase):
         code, _ = self.cli("run", "--recipe", GATE_RECIPE, "--batch-id", "g1", "--slot", "1", "--dry-run",
                            "--dispatch-id", "100", "--wave", "1", "--degraded-used", "0", "--runs-dir", runs)
         self.assertEqual(code, 0)
-        code, _ = self.cli("retry-plan", "--parts", runs, "--recipe", GATE_RECIPE)
+        code, _ = self.cli("score", "--batch", runs / "g1", "--dry-run")
         self.assertEqual(code, 0)
-        code, _ = self.cli("merge", "--parts", runs, "--out", self.tmp / "out" / "g1")
+        jobs = self.records(runs)
+        code, _ = self.cli("retry-plan", "--parts", runs, "--recipe", GATE_RECIPE, "--jobs", jobs)
+        self.assertEqual(code, 0)
+        code, _ = self.cli("merge", "--parts", runs, "--out", self.tmp / "out" / "g1", "--jobs", jobs)
         self.assertEqual(code, 0)
         self.assertEqual(json.loads((self.tmp / "out" / "g1" / "batch.json").read_text(encoding="utf-8"))["status"],
                          "cancelled")
-        code, err = self.cli("merge", "--parts", runs, "--out", self.tmp / "out" / "g1")
+        code, err = self.cli("merge", "--parts", runs, "--out", self.tmp / "out" / "g1", "--jobs", jobs)
         self.assertEqual(code, 2)
         self.assertIn("đã tồn tại", err)
 
