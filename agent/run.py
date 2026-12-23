@@ -37,17 +37,20 @@ def main(argv=None):
     if not os.path.isfile(a.kubeconfig):
         print(f"error: kubeconfig not found: {a.kubeconfig}", file=sys.stderr)
         return 2
-    key = os.environ.get(KEY_ENV)
-    if not key:
+    raw = os.environ.get(KEY_ENV)
+    try:
+        key = envfile.clean_key(raw)
+    except envfile.KeyRejected as e:
+        problem = str(e) if raw else f"{KEY_ENV} is not set"
         # no network call possible: still leave a summary so the runner sees why
         os.makedirs(a.out, exist_ok=True)
         s = {"recipe": cfg.recipe, "branch": cfg.branch, "model_requested": cfg.model,
-             "terminal_reason": "api_error", "error_kind": "auth", "error_detail": f"{KEY_ENV} is not set",
+             "terminal_reason": "api_error", "error_kind": "auth", "error_detail": problem,
              "started_at": loop.utcnow(), "ended_at": loop.utcnow(), "duration_seconds": 0.0}
         with open(os.path.join(a.out, "summary.json"), "w", encoding="utf-8") as f:
             json.dump(s, f, indent=2)
         open(os.path.join(a.out, "transcript.jsonl"), "w").close()
-        print(f"error: {KEY_ENV} is not set", file=sys.stderr)
+        print(f"error: {problem}", file=sys.stderr)
         return 3
     summary, code = loop.run_agent(cfg, a.kubeconfig, a.out, key)
     print(json.dumps({k: summary[k] for k in ("terminal_reason", "error_kind", "num_model_calls",

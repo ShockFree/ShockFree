@@ -4,6 +4,8 @@ import time
 import urllib.error
 import urllib.request
 
+from agent import envfile
+
 BACKOFF = (2.0, 5.0)   # seconds before retry 1 and retry 2 (3 attempts in total)
 MAX_RETRY_AFTER = 10.0
 
@@ -45,13 +47,14 @@ def _post(url, key, body, timeout):
             pass
         snippet = ""
         try:
-            snippet = e.read(300).decode("utf-8", "replace")
+            snippet = e.read(300 + len(key)).decode("utf-8", "replace").replace(key, "***")[:300]
         except Exception:
             pass
         e.close()
-        raise ApiError(classify_status(e.code), f"HTTP {e.code} {snippet}".strip(), e.code, ra)
+        raise ApiError(classify_status(e.code), f"HTTP {e.code} {snippet}".strip(), e.code, ra) from None
     except (urllib.error.URLError, OSError, TimeoutError) as e:
-        raise ApiError("network", e.__class__.__name__ + ": " + str(getattr(e, "reason", e))[:200])
+        reason = str(getattr(e, "reason", e)).replace(key, "***")[:200]
+        raise ApiError("network", f"{e.__class__.__name__}: {reason}") from None
     try:
         parsed = json.loads(raw.decode("utf-8"))
         assert isinstance(parsed["choices"][0]["message"], dict)
@@ -62,6 +65,10 @@ def _post(url, key, body, timeout):
 
 def chat(base_url, key, body, timeout, sleep=time.sleep, on_retry=None):
     """POST with the documented backoff. Returns (response_dict, retries_used). Raises ApiError."""
+    try:
+        key = envfile.clean_key(key)
+    except envfile.KeyRejected as e:
+        raise ApiError("auth", str(e)) from None
     url = base_url.rstrip("/") + "/chat/completions"
     retries = 0
     while True:

@@ -10,6 +10,17 @@ KEY_ENV = "NVIDIA_API_KEY"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
+class KeyRejected(ValueError):
+    pass
+
+
+def clean_key(value):
+    key = (value or "").strip()
+    if not key or not key.isascii() or not key.isprintable():
+        raise KeyRejected(f"{KEY_ENV} is missing or holds control or non-ASCII characters")
+    return key
+
+
 def _parse(line):
     line = line.strip()
     if not line or line.startswith("#"):
@@ -36,7 +47,7 @@ def load_env(root=None):
         return False  # missing/unreadable file: same as no file; no detail, no value
     for line in text.splitlines():
         kv = _parse(line)
-        if kv and kv[0] == KEY_ENV and kv[1]:
+        if kv and kv[0] == KEY_ENV and kv[1] and "\0" not in kv[1]:
             os.environ[KEY_ENV] = kv[1]
             return True
     return False

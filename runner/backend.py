@@ -70,8 +70,9 @@ class RealBackend:
         Lỗi khác (auth, 404, 410, ...) cũng trả None: lượt chạy và báo lỗi như trước."""
         from agent import client, envfile
         envfile.load_env()
-        key = os.environ.get("NVIDIA_API_KEY")
-        if not key:
+        try:
+            key = envfile.clean_key(os.environ.get("NVIDIA_API_KEY"))
+        except envfile.KeyRejected:
             return None
         body = {"model": recipe["agent"]["model"], "messages": [{"role": "user", "content": "ping"}],
                 "max_tokens": 1, "stream": False}
