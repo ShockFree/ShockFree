@@ -44,6 +44,7 @@ def main(argv=None):
     rp = sub.add_parser("retry-plan", help="in JSON các slot chưa có kết quả, cho wave chạy lại")
     rp.add_argument("--parts", required=True)
     rp.add_argument("--recipe", required=True)
+    rp.add_argument("--wave", type=int, required=True, choices=(2, 3), help="wave sắp chạy lại")
     sc = sub.add_parser("score", help="chấm phần --slot đã chạy xong agent")
     sc.add_argument("--batch", required=True, help="thư mục của phần")
     sc.add_argument("--dry-run", action="store_true", help="chỉ cho phần đã chạy bằng --dry-run")
@@ -92,7 +93,7 @@ def main(argv=None):
             print(summary(res))
             return GATE_EXIT[res["decision"]]
         if a.cmd == "retry-plan":
-            print(json.dumps(plan_retries(a.parts, load_recipe(a.recipe), a.jobs), separators=(",", ":")))
+            print(json.dumps(plan_retries(a.parts, load_recipe(a.recipe), a.jobs, a.wave), separators=(",", ":")))
             return 0
         if a.cmd == "merge":
             state = merge_parts(a.parts, a.out, a.jobs)

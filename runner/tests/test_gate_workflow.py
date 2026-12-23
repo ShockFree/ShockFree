@@ -124,9 +124,12 @@ class GateWorkflow(unittest.TestCase):
             self.assertIn("actions/runs/$GITHUB_RUN_ID/jobs?filter=all", read["run"])
             self.assertIn("--paginate", read["run"])
             self.assertIn("> jobs.jsonl", read["run"])
+            self.assertIn("{name, conclusion, steps}", read["run"])
             self.assertEqual(read["env"], {"GH_TOKEN": "${{ github.token }}"})
             use = next(s for s in runs if f"python -m runner {command} " in s["run"])
             self.assertIn("--jobs jobs.jsonl", use["run"])
+            if command == "retry-plan":
+                self.assertIn(f"--wave {name[-1]}", use["run"])
             self.assertLess(runs.index(read), runs.index(use))
 
     def test_each_wave_hands_over_the_degraded_count(self):

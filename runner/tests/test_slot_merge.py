@@ -28,6 +28,8 @@ FAILED = {"status": "completed", "conclusion": "failure"}
 RUNNING = {"status": "in_progress", "conclusion": None}
 SKIPPED = {"status": "completed", "conclusion": "skipped"}
 PENDING = {"status": "pending", "conclusion": None}
+QUEUED = {"status": "queued", "conclusion": None}
+CANCELLED = {"status": "completed", "conclusion": "cancelled"}
 
 
 class BrokenJudge(FakeBackend):
@@ -58,9 +60,9 @@ class SlotCase(unittest.TestCase):
             self.part(s, **kw)
         return self.tmp / "parts"
 
-    def records(self, parts=None, score_steps=None, without=()):
+    def records(self, parts=None, score_steps=None, without=(), jobs=None):
         parts = parts or self.tmp / "parts"
-        steps = {(slot, 1): SKIPPED for slot in range(1, N_GATE + 1)}
+        steps = {}
         for f in [*parts.glob("batch.json"), *parts.glob("*/batch.json")]:
             st = read_json(f)
             key = (st["slot"], st["wave"])
@@ -69,11 +71,17 @@ class SlotCase(unittest.TestCase):
             else:
                 steps.setdefault(key, SKIPPED)
         steps.update(score_steps or {})
-        lines = [json.dumps({"name": f"lượt {slot}, wave {wave} / attempt slot {slot} wave {wave}",
-                             "steps": [{"name": "Set up job", **SUCCEEDED}]
-                             + ([{"name": SCORE_STEP, **step}] if step else [])})
-                 for (slot, wave), step in steps.items() if (slot, wave) not in without]
-        lines.append(json.dumps({"name": "find lượt without a result before wave 2", "steps": []}))
+        for slot in range(1, N_GATE + 1):
+            for wave in (1, 2, 3):
+                if steps.setdefault((slot, wave), SKIPPED) == SUCCEEDED:
+                    break
+        records = {key: {"conclusion": "success", "steps": [{"name": "Set up job", **SUCCEEDED}]
+                         + ([{"name": SCORE_STEP, **step}] if step else [])}
+                   for key, step in steps.items()}
+        records.update(jobs or {})
+        lines = [json.dumps({"name": f"lượt {slot}, wave {wave} / attempt slot {slot} wave {wave}", **record})
+                 for (slot, wave), record in records.items() if (slot, wave) not in without]
+        lines.append(json.dumps({"name": "find lượt without a result before wave 2", "conclusion": None, "steps": []}))
         out = self.tmp / "jobs.jsonl"
         out.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return out
@@ -82,9 +90,9 @@ class SlotCase(unittest.TestCase):
         parts = parts or self.tmp / "parts"
         return merge_parts(parts, self.tmp / "out" / name, self.records(parts, **records))
 
-    def plan(self, parts=None, **records):
+    def plan(self, parts=None, wave=2, **records):
         parts = parts or self.tmp / "parts"
-        return plan_retries(parts, load_recipe(GATE_RECIPE), self.records(parts, **records))
+        return plan_retries(parts, load_recipe(GATE_RECIPE), self.records(parts, **records), wave)
 
     def check(self, name="g1", harm=0, fix=15):
         base = self.tmp / "base.json"
@@ -337,17 +345,58 @@ class RerunFollowsTheJobRecords(SlotCase):
 
     def test_a_scored_run_with_a_lost_artifact_is_not_rerun_and_fails_the_gate(self):
         self.lose(1)
-        for step in (SUCCEEDED, FAILED, RUNNING):
+        for step in (SUCCEEDED, FAILED):
             lost = {(1, 1): step}
             self.assertEqual(self.plan(score_steps=lost), [])
             with self.assertRaisesRegex(MergeError, "slot 1"):
                 self.merge(score_steps=lost)
         self.assertFalse((self.tmp / "out" / "g1").exists())
 
-    def test_a_job_that_never_reached_scoring_is_rerun(self):
+    def test_a_job_that_clearly_never_reached_scoring_is_rerun(self):
         self.lose(1)
-        for step in (SKIPPED, PENDING, None):
-            self.assertEqual(self.plan(score_steps={(1, 1): step}), [{"slot": 1, "degraded_used": 0}])
+        rerun = [{"slot": 1, "degraded_used": 0}]
+        self.assertEqual(self.plan(score_steps={(1, 1): SKIPPED}), rerun)
+        for score in (PENDING, QUEUED):
+            died = {"conclusion": "failure", "steps": [{"name": "Set up job", **SUCCEEDED},
+                                                       {"name": "run one lượt", **FAILED},
+                                                       {"name": SCORE_STEP, **score}]}
+            self.assertEqual(self.plan(jobs={(1, 1): died}), rerun)
+        self.assertEqual(self.plan(jobs={(1, 1): {"conclusion": "skipped", "steps": []}}), rerun)
+
+    def test_an_unclear_record_of_a_started_job_exits_2_and_reruns_nothing(self):
+        self.lose(1)
+        setup = {"name": "Set up job", **SUCCEEDED}
+        upload_failed_after = {"name": "upload lượt", **FAILED}
+        unclear = {
+            "queued": [setup, {"name": SCORE_STEP, **QUEUED}],
+            "pending": [setup, {"name": SCORE_STEP, **PENDING}],
+            "in progress": [setup, {"name": SCORE_STEP, **RUNNING}],
+            "cancelled": [setup, {"name": SCORE_STEP, **CANCELLED}],
+            "failure only after scoring": [setup, {"name": SCORE_STEP, **PENDING}, upload_failed_after],
+            "missing score step": [setup, {"name": "run one lượt", **FAILED}],
+            "empty steps": [],
+        }
+        for name, steps in unclear.items():
+            for call in (self.plan, self.merge):
+                with self.subTest(name, call=call.__name__), self.assertRaisesRegex(MergeError, "slot 1 wave 1"):
+                    call(jobs={(1, 1): {"conclusion": "failure", "steps": steps}})
+        self.assertFalse((self.tmp / "out" / "g1").exists())
+
+    def test_every_wave_that_ran_needs_its_record(self):
+        self.parts(range(2, N_GATE + 1))
+        with self.assertRaisesRegex(MergeError, "slot 1 wave 2"):
+            self.merge(without={(1, 2)})
+        with self.assertRaisesRegex(MergeError, "slot 1 wave 2"):
+            self.plan(wave=3, without={(1, 2)})
+        with self.assertRaisesRegex(MergeError, "slot 1 wave 3"):
+            self.merge(without={(1, 3)})
+        self.assertEqual(self.plan(wave=3, without={(1, 3)}), [{"slot": 1, "degraded_used": 0}])
+        self.assertEqual(self.plan(wave=2, without={(1, 2), (1, 3)}), [{"slot": 1, "degraded_used": 0}])
+
+    def test_a_scored_slot_needs_no_later_records(self):
+        self.parts()
+        self.assertEqual(self.merge(without={(s, w) for s in range(1, N_GATE + 1) for w in (2, 3)})["status"],
+                         "completed")
 
     def test_a_scored_job_whose_artifact_is_unscored_fails_the_gate(self):
         self.parts(range(2, N_GATE + 1))
@@ -358,7 +407,7 @@ class RerunFollowsTheJobRecords(SlotCase):
     def test_a_slot_without_a_job_record_is_an_error_not_a_rerun(self):
         self.parts()
         for call in (self.plan, self.merge):
-            with self.assertRaisesRegex(MergeError, "slot 3"):
+            with self.assertRaisesRegex(MergeError, "slot 3 wave 1"):
                 call(without={(3, 1)})
 
     def test_lost_artifact_exits_2_from_the_cli(self):
@@ -410,7 +459,7 @@ class Cli(SlotCase):
         code, _ = self.cli("score", "--batch", runs / "g1", "--dry-run")
         self.assertEqual(code, 0)
         jobs = self.records(runs)
-        code, _ = self.cli("retry-plan", "--parts", runs, "--recipe", GATE_RECIPE, "--jobs", jobs)
+        code, _ = self.cli("retry-plan", "--parts", runs, "--recipe", GATE_RECIPE, "--jobs", jobs, "--wave", "2")
         self.assertEqual(code, 0)
         code, _ = self.cli("merge", "--parts", runs, "--out", self.tmp / "out" / "g1", "--jobs", jobs)
         self.assertEqual(code, 0)

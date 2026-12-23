@@ -30,33 +30,58 @@ def _read_parts(parts_dir):
     return parts
 
 
-def _step_started(step):
-    return step.get("conclusion") != "skipped" and step.get("status") not in ("queued", "pending")
+def _scored(job):
+    if job.get("conclusion") == "skipped":
+        return False
+    steps = job.get("steps") or []
+    at = next((i for i, step in enumerate(steps) if step.get("name") == SCORE_STEP), None)
+    if at is None:
+        return None
+    status, conclusion = steps[at].get("status"), steps[at].get("conclusion")
+    if conclusion in ("success", "failure"):
+        return True
+    failed_before_it = any(step.get("conclusion") == "failure" for step in steps[:at])
+    if conclusion == "skipped" or (status in ("queued", "pending") and failed_before_it):
+        return False
+    return None
 
 
-def _scored_according_to_jobs(jobs_file, total):
+def _scored_according_to_jobs(jobs_file, total, last_wave):
     try:
         jobs = [json.loads(line) for line in Path(jobs_file).read_text(encoding="utf-8").splitlines() if line.strip()]
     except (OSError, ValueError) as e:
         raise MergeError(f"không đọc được bản ghi job {jobs_file}: {e}") from e
-    recorded, scored = set(), set()
+    recorded, scored, unclear = set(), set(), set()
     for job in jobs:
         m = JOB_ID.search(job.get("name") or "")
         if not m:
             continue
         key = (int(m[1]), int(m[2]))
         recorded.add(key)
-        if any(s.get("name") == SCORE_STEP and _step_started(s) for s in job.get("steps") or []):
+        verdict = _scored(job)
+        if verdict is None:
+            unclear.add(key)
+        elif verdict:
             scored.add(key)
-    unknown = [slot for slot in range(1, total + 1) if (slot, WAVES[0]) not in recorded]
-    if unknown:
-        raise MergeError(f"không có bản ghi job cho slot {', '.join(map(str, unknown))}: không biết lượt đã chấm chưa")
+    if unclear:
+        named = ", ".join(f"slot {slot} wave {wave}" for slot, wave in sorted(unclear))
+        raise MergeError(f"bản ghi job không rõ đã chấm hay chưa: {named}")
+    missing = []
+    for slot in range(1, total + 1):
+        for wave in WAVES[:last_wave]:
+            if (slot, wave) not in recorded:
+                missing.append(f"slot {slot} wave {wave}")
+                break
+            if (slot, wave) in scored:
+                break
+    if missing:
+        raise MergeError(f"không có bản ghi job của {', '.join(missing)}: không biết lượt đã chấm chưa")
     return scored
 
 
-def plan_retries(parts_dir, recipe, jobs_file):
+def plan_retries(parts_dir, recipe, jobs_file, wave):
     total = recipe["batch"]["n_per_branch"] * len(recipe["branches"])
-    settled = {slot for slot, _ in _scored_according_to_jobs(jobs_file, total)}
+    settled = {slot for slot, _ in _scored_according_to_jobs(jobs_file, total, wave - 1)}
     by_slot = {}
     for part in _read_parts(parts_dir):
         st = part[1]
@@ -167,7 +192,7 @@ def merge_parts(parts_dir, out, jobs_file):
             raise MergeError(f"{d}: slot {slot} phải có đúng một lượt run_id {expected}")
         waves[wave] = (d, st)
 
-    for slot, wave in sorted(_scored_according_to_jobs(jobs_file, len(planned))):
+    for slot, wave in sorted(_scored_according_to_jobs(jobs_file, len(planned), len(WAVES))):
         part = by_slot.get(slot, {}).get(wave)
         if not part or part[1]["runs"][0]["status"] != "ok":
             raise MergeError(f"slot {slot}, wave {wave}: job đã chấm nhưng artifact mất hoặc không có kết quả")
