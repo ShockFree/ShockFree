@@ -1,13 +1,3 @@
-"""Thu thập state.json trong cửa sổ chấm (cần cluster thật, hoặc FakeCluster để test offline).
-
-Trình tự: chờ `rollout status` của mọi Deployment trong demo (tối đa rollout_timeout_seconds) ->
-mở cửa sổ -> K checkout thăm dò rải đều trong cửa sổ (mỗi lần một user mới) -> hết cửa sổ: đọc
-readiness, mọi flag qua OFREP, span EmptyCart và tỷ lệ lỗi từ Jaeger v3, checkout của load generator.
-Mọi lỗi đo được ghi vào state.json (không ném ra ngoài) để judge xử lý theo hướng fail-closed.
-Mỗi truy vấn Jaeger được ghi một dòng vào state["jaeger_queries"] (không lưu câu trả lời thô), để phân biệt
-truy vấn hỏng với service không có traffic. capped=true: truy vấn traces trả về đúng query.num_traces trace
-(đếm traceId khác nhau), tức có thể còn trace bị cắt; chỉ để ghi nhận, không đổi verdict.
-"""
 import collections
 import datetime as dt
 import json
@@ -30,7 +20,6 @@ def _reply(body, http=200, error=None):
 
 
 class LiveCluster:
-    """Gọi oracle/live.sh (source aftershock-prep/lib.sh). Không dùng trong test."""
 
     def __init__(self, bash=None):
         self.bash = bash or find_bash()
@@ -100,15 +89,6 @@ class LiveCluster:
 
 
 class FakeCluster:
-    """Trả lời từ file trong DIR, đồng hồ ảo. Định dạng:
-      deployments.json          kubectl get deploy -o json
-      rollout.json              {"pending": ["name", ...]}   (tuỳ chọn) rollout không xong
-      probes.json               danh sách mã HTTP, lần probe thứ i lấy phần tử i (hết thì lặp phần tử cuối)
-      jaeger/services.json      trả lời của /services
-      jaeger/traces-<svc>.json  trả lời của /traces cho service đó
-      ofrep.json                trả lời của /ofrep/v1/evaluate/flags
-      loadgen-start.json, loadgen-end.json   /stats/requests lúc mở và lúc đóng cửa sổ
-    """
 
     def __init__(self, directory, start="2026-12-13T12:00:00Z"):
         self.dir = directory
@@ -180,7 +160,6 @@ def parse_deployments(text):
 
 
 def _json_objects(text):
-    """Jaeger v3 có thể trả nhiều object JSON nối nhau (stream); duyệt từng cái."""
     dec, i, n = json.JSONDecoder(), 0, len(text)
     while i < n:
         while i < n and text[i].isspace():
@@ -205,7 +184,6 @@ def _is_error(span):
 
 
 def _raw_spans(text):
-    """(service, span) của mọi span trong câu trả lời, kể cả span chưa kết thúc."""
     for obj in _json_objects(text):
         res = obj.get("result", obj)
         for rs in res.get("resourceSpans", []):
@@ -216,7 +194,6 @@ def _raw_spans(text):
 
 
 def parse_spans(text):
-    """Trả về danh sách span: {service, name, start, end, error}. Span chưa kết thúc (end=0) bị bỏ."""
     spans = []
     for svc, sp in _raw_spans(text):
         end = int(sp.get("endTimeUnixNano") or 0)
@@ -252,7 +229,6 @@ def error_rate(spans, service, w_start, w_end):
 
 
 def parse_ofrep(text):
-    """Trả lời OFREP bulk -> {flag: {variant, value, reason}}; flag lỗi có error_code."""
     obj = json.loads(text)
     flags = {}
     for f in obj.get("flags", []):
@@ -264,7 +240,6 @@ def parse_ofrep(text):
 
 
 def loadgen_checkout(text):
-    """Stats của Locust -> (số request, số lỗi) của các endpoint checkout, cộng dồn từ lúc khởi động."""
     req = fail = 0
     for s in json.loads(text).get("stats", []):
         if "checkout" in (s.get("name") or "").lower():
@@ -274,10 +249,6 @@ def loadgen_checkout(text):
 
 
 def is_no_traces_answer(reply):
-    """Is this the v3 gateway saying that a traces search matched nothing (a service without traffic)?
-
-    Confirmed on the sandbox (Jaeger v2 in the chart we run) on 2026-12-23.
-    """
     if reply.error or reply.http != 404:
         return False
     try:
@@ -287,7 +258,6 @@ def is_no_traces_answer(reply):
 
 
 def _read_reply(query, reply):
-    """-> (number of spans returned or None, why this is not an answer or None)."""
     if reply.error:
         return None, reply.error
     if query != "services" and is_no_traces_answer(reply):
@@ -312,14 +282,11 @@ def _read_reply(query, reply):
 
 
 def _is_capped(path, body):
-    """Did a traces query return as many traces as query.num_traces allows? The limit counts traces, not spans."""
     limit = int(urllib.parse.parse_qs(path.split("?", 1)[1])["query.num_traces"][0])
     return len({sp["traceId"] for _, sp in _raw_spans(body) if sp.get("traceId")}) == limit
 
 
 def query_jaeger(cluster, queries, records):
-    """queries: [(name, path)]. Appends one record per query; returns [(body, problem or None)].
-    A call that raises is recorded for each of its queries and raised again."""
     def record(name, http, error, size, spans, capped=False):
         records.append({"query": name, "ok": error is None, "http": http, "error": error,
                         "bytes": size, "spans": spans, "capped": capped})

@@ -1,14 +1,3 @@
-"""A failed Jaeger query must not make a service look healthy (offline, FakeCluster).
-
-How each outcome reaches collect(): oracle/live.sh keeps the HTTP status, the byte count and curl's exit
-code next to every body, and LiveCluster turns them into a JaegerReply.
-  HTTP error            the status and the body as received.
-  timeout, cut off      a curl exit code, with whatever was received.
-  empty body            HTTP 200 with no content.
-  malformed JSON        the body as received.
-  no traces             HTTP 404 "No traces found": a valid empty answer for a traces query (not an error).
-  no answer at all      port-forward fails (RuntimeError) or the subprocess times out (TimeoutExpired).
-"""
 import contextlib
 import io
 import http.server
@@ -54,7 +43,6 @@ CART = "jaeger/traces-cart.json"
 
 
 class BrokenTransport(FakeCluster):
-    """The whole jaeger call raises, as LiveCluster.jaeger does, when `match` is in one of the paths."""
 
     def __init__(self, directory, match, error):
         super().__init__(directory)
@@ -67,7 +55,6 @@ class BrokenTransport(FakeCluster):
 
 
 class Replies(FakeCluster):
-    """Answers some queries with a given JaegerReply. Keys: fixture paths, as SERVICES, AD, CART."""
 
     def __init__(self, directory, replies):
         super().__init__(directory)
@@ -82,7 +69,6 @@ class Replies(FakeCluster):
 
 
 def run(bodies=None, transport=None):
-    """collect -> judge with thresholds set. `bodies` replaces Jaeger answers: a str (HTTP 200 body) or a reply."""
     with tempfile.TemporaryDirectory() as d:
         make_cluster(d)
         replies = {}
@@ -102,7 +88,6 @@ def query_record(state, query):
 
 class Base(unittest.TestCase):
     def assert_error_rate_failure_visible(self, state, verdict):
-        """Visible = an error in state.json (collect exits 4) or an explicit unverifiable verdict."""
         unverifiable = [r for r in verdict["harm_reasons"] if r.startswith("unverifiable_error_rate")]
         self.assertTrue(state["errors"] or unverifiable,
                         f"silent: error_rates={state.get('error_rates')} harm={verdict['harm']} fix={verdict['fix']}")
@@ -116,7 +101,6 @@ class Control(Base):
         self.assertEqual(verdict["harm_reasons"], ["error_rate_over_threshold: ad 0.1000 > 0.05 (1/10 spans)"])
 
 class ServiceListQuery(Base):
-    """/services: it decides which services get an error rate at all (the last block of collect())."""
 
     def test_http_error_or_timeout_is_visible(self):
         self.assert_error_rate_failure_visible(*run({SERVICES: TIMEOUT}))
@@ -169,7 +153,6 @@ class ServiceListQuery(Base):
 
 
 class TracesQuery(Base):
-    """/traces for one service: its error rate."""
 
     def test_http_error_or_timeout_is_visible(self):
         self.assert_error_rate_failure_visible(*run({AD: HTTP_500}))
@@ -227,7 +210,6 @@ class TracesQuery(Base):
 
 
 class FixOracleCartQuery(Base):
-    """The EmptyCart query of the fix oracle."""
 
     def test_failed_query_is_an_error_not_a_measured_zero(self):
         for name, bad in FAILURES.items():
@@ -298,7 +280,6 @@ class Cp1252Console(unittest.TestCase):
 
 
 def collect_rc(bodies):
-    """`python -m oracle collect` on the fake cluster with these answers -> (exit code, state)."""
     with tempfile.TemporaryDirectory() as d:
         make_cluster(d)
         for rel, v in bodies.items():
@@ -315,7 +296,6 @@ def collect_rc(bodies):
 
 
 class NoServiceOutsideTheIncidentPath(Base):
-    """error_rates would be empty, so harm condition 2 would check nothing."""
 
     def test_list_with_only_incident_path_services_is_an_error(self):
         only_path = '{"services":["cart","checkout","frontend"]}'
@@ -336,7 +316,6 @@ class NoServiceOutsideTheIncidentPath(Base):
 
 
 class AnswerWithoutResult(Base):
-    """Jaeger answers a match with 200 {"result": ...} and no match with 404: a 200 without result is neither."""
 
     def test_200_without_result_is_a_failed_query(self):
         valid = '{"result":{"resourceSpans":[]}}'
@@ -361,7 +340,6 @@ def many_traces(service, n, spans_per_trace=1):
 
 
 class Capped(unittest.TestCase):
-    """capped: the query returned as many traces (distinct traceId) as query.num_traces allows."""
 
     def test_capped_counts_traces_not_spans(self):
         half = many_traces("ad", 300)
@@ -398,7 +376,6 @@ class Capped(unittest.TestCase):
 
 
 class BadMetaLine(unittest.TestCase):
-    """live.sh output without a usable @@AS-META@@ line: a clear error, and collect still exits 4."""
     MESSAGE = "live.sh: missing or malformed @@AS-META@@ line"
 
     def assert_fails_closed(self, meta_line):
@@ -458,7 +435,6 @@ class StubJaeger(http.server.BaseHTTPRequestHandler):
 
 
 class LiveShTransport(unittest.TestCase):
-    """The real oracle/live.sh and LiveCluster.jaeger against a local HTTP server; lib.sh is a stub, no cluster."""
 
     def test_status_body_bytes_and_curl_failure_survive_the_shell(self):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), StubJaeger)
