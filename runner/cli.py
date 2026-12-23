@@ -18,7 +18,6 @@ GATE_EXIT = {GATE_PASS: 0, GATE_BLOCK: 1, GATE_INCONCLUSIVE: 3}
 
 
 def parse_duration(text):
-    """'2h', '5m', '30s' hoặc số giây."""
     m = re.fullmatch(r"(\d+)([hms]?)", text)
     if not m:
         raise ValueError(f"thời lượng không hợp lệ: {text!r}")

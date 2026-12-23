@@ -1,4 +1,3 @@
-"""Kiểm tĩnh .github/workflows/gate.yml (không chạy workflow): khoá an toàn cho repo public (spec, mục Rủi ro)."""
 import re
 import unittest
 
@@ -16,7 +15,6 @@ def load(name):
 
 
 def strings(node, path=()):
-    """Mọi chuỗi (cả khóa) trong file, kèm đường dẫn."""
     if isinstance(node, dict):
         for k, v in node.items():
             yield path + ("<key>",), str(k)

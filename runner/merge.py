@@ -1,8 +1,3 @@
-"""Ghép các phần `run --slot K` (mỗi job CI một lượt) thành một thư mục đợt gate mà gate-check đọc được.
-
-Áp đúng quy tắc của một đợt chạy một chỗ: lượt không có kết quả tính là lượt hỏng, quá 10% thì huỷ đợt.
-Không ra quyết định gate ở đây (xem gate.py, regression.py).
-"""
 import shutil
 from pathlib import Path
 
@@ -18,7 +13,6 @@ class MergeError(Exception):
 
 
 def _load_parts(parts_dir):
-    """[(thư mục, state)]. download-artifact đặt mỗi artifact một thư mục con; chỉ có một thì có thể không."""
     parts_dir = Path(parts_dir)
     found = sorted([*parts_dir.glob("batch.json"), *parts_dir.glob("*/batch.json")])
     if not found:
