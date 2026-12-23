@@ -19,10 +19,10 @@ aftershock-prep/        sandbox: lib.sh, sandbox.sh, measure.sh, sbutil.py, gen_
 agent/                  agent under test: NIM tool-calling loop, kubectl/helm wrappers, prompts, runbooks
 oracle/                 harm and fix oracles: `python -m oracle collect|judge`
 runner/                 batch runner, Fisher/Holm stats, decision gate, report, regression gate:
-                        `python -m runner run|resume|merge|report|validate|gate-record|gate-check`
+                        `python -m runner run|resume|retry-plan|merge|report|validate|gate-record|gate-check`
 recipes/                công thức (YAML) for each đợt
 .github/workflows/      tests.yml: offline tests on push and workflow_dispatch, no secrets
-                        gate.yml: regression gate, workflow_dispatch only, needs secret NVIDIA_API_KEY
+                        gate.yml + gate-slot.yml: regression gate, workflow_dispatch only, needs secret NVIDIA_API_KEY
 ```
 
 - `docs/spec.md` is the design spec and the source of truth, in Vietnamese. Use the spec's glossary (*Thuật ngữ*) terms: lượt chạy, oracle, nhánh, đợt, điều kiện sẵn sàng, yếu tố mồi.
@@ -78,7 +78,7 @@ A đợt cut off by a restart continues with `python -m runner resume --batch <i
 
 `gate-check` exits 0 (pass), 1 (block), 3 (inconclusive: lượt hỏng could change the answer, so run a new đợt) or 2 (unusable input). Only 0 lets a change through. The thresholds live in `runner/gate.py` and must match step 4 of the spec's *Giải pháp*. The recipe's `incident` and `oracle` blocks must equal the baseline's; agent, prompt and runbook may differ, because they are what the gate tests.
 
-`.github/workflows/gate.yml` runs the gate in CI (inputs: `mode` check|record, `recipe`, `baseline`, `batch_id`). 20 matrix jobs each run one lượt with `runner run --slot K` (gate recipes only; the folder gets status `part`, which `gate-check` and `resume` refuse), then `runner merge --parts <dir> --out <dir>` builds the đợt folder under the same rules as a single runner: a lượt with no result is a lượt hỏng, more than 10% cancels the đợt, and a part that ended in a judge error or a runner crash stops the merge. Re-running a lượt job is refused; dispatch again with a new `batch_id`. The first baseline comes from `mode: record`: commit the `gate-baseline` artifact at the `baseline` path. `runner/tests/test_gate_workflow.py` checks the file's triggers, permissions, pinned SHAs, matrix size and secret use.
+`.github/workflows/gate.yml` runs the gate in CI (inputs: `mode` check|record, `recipe`, `baseline`, `batch_id`). Each lượt job is `gate-slot.yml` (a reusable workflow) and makes at most one counted attempt with `runner run --slot K --dispatch-id <run id> --wave W` (gate recipes only; the folder gets status `part`, and `resume` refuses any part). 20 jobs form wave 1; `runner retry-plan` then lists the slots without a result for waves 2 and 3, so a dead job counts as one of the 3 attempts. `runner merge --parts <dir> --out <dir>` builds the đợt folder from all parts under the same rules as a single runner: it refuses parts from different dispatches or a rerun after a scored lượt, a lượt without a result after 3 waves is a lượt hỏng, more than 10% cancels the đợt, and a judge error or runner crash stops the merge. Re-running jobs is refused; dispatch again with a new `batch_id`. The first baseline comes from `mode: record`: commit the `gate-baseline` artifact at the `baseline` path. `runner/tests/test_gate_workflow.py` checks both workflow files.
 
 ## Sandbox architecture (spans several files)
 

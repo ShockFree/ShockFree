@@ -1,24 +1,23 @@
 import shutil
 from pathlib import Path
 
-from .execute import cancel_if_too_many_hong, read_json, write_json
+from .execute import MAX_RERUNS, cancel_if_too_many_hong, read_json, write_json
 from .report import write_report
 
-MUST_MATCH_ACROSS_PARTS = ("batch_id", "recipe", "kind", "dry_run", "seed", "n_per_branch", "branches", "order", "code")
+MUST_MATCH_ACROSS_PARTS = ("dispatch_id", "batch_id", "recipe", "kind", "dry_run", "seed", "n_per_branch", "branches",
+                           "order", "code")
 STATUSES_THAT_STOP_THE_MERGE = ("stopped_judge_error", "crashed")
+WAVES = range(1, MAX_RERUNS + 2)
 
 
 class MergeError(Exception):
     pass
 
 
-def _load_parts(parts_dir):
+def _read_parts(parts_dir):
     parts_dir = Path(parts_dir)
-    found = sorted([*parts_dir.glob("batch.json"), *parts_dir.glob("*/batch.json")])
-    if not found:
-        raise MergeError(f"không có phần nào (batch.json) trong {parts_dir}")
     parts = []
-    for f in found:
+    for f in sorted([*parts_dir.glob("batch.json"), *parts_dir.glob("*/batch.json")]):
         st = read_json(f)
         if not isinstance(st, dict) or "slot" not in st:
             raise MergeError(f"{f} không đọc được hoặc không phải kết quả của run --slot")
@@ -26,18 +25,81 @@ def _load_parts(parts_dir):
     return parts
 
 
-def _mark_hong_without_result(run, reason):
-    run["status"] = "hong"
-    run["attempts"].append({"n": len(run["attempts"]) + 1, "started_at": run.get("started_at"),
-                            "ended_at": None, "ok": False, "reason": reason, "counted": True})
+def plan_retries(parts_dir, recipe):
+    total = recipe["batch"]["n_per_branch"] * len(recipe["branches"])
+    settled, degraded_used = set(), {}
+    for _, st in _read_parts(parts_dir):
+        run = st["runs"][0]
+        if run["status"] == "ok" or st["status"] in STATUSES_THAT_STOP_THE_MERGE:
+            settled.add(st["slot"])
+        uncounted = sum(1 for a in run["attempts"] if a.get("degraded") and not a["counted"])
+        degraded_used[st["slot"]] = degraded_used.get(st["slot"], 0) + uncounted
+    return [{"slot": k, "degraded_used": degraded_used.get(k, 0)} for k in range(1, total + 1) if k not in settled]
+
+
+def _attempts_of_wave(part):
+    if part is None:
+        return [{"started_at": None, "ended_at": None, "ok": False, "reason": "no_part", "counted": True}]
+    _, st = part
+    run = st["runs"][0]
+    attempts = [dict(a) for a in run["attempts"]]
+    died_before_recording = (run["status"] not in ("ok", "hong")
+                             and not any(a["counted"] and not a["ok"] for a in attempts))
+    if died_before_recording:
+        attempts.append({"started_at": run.get("started_at"), "ended_at": None, "ok": False,
+                         "reason": f"part_{st['status']}", "counted": True})
+    return attempts
+
+
+def _copy_attempt_files(src, dst, offset, last, measured):
+    if not src.is_dir():
+        return
+    archived = src / "failed-attempts"
+    if archived.is_dir():
+        for d in archived.iterdir():
+            n = offset + int(d.name.rsplit("-", 1)[1])
+            shutil.copytree(d, dst / "failed-attempts" / f"attempt-{n}", dirs_exist_ok=True)
+    unarchived = [c for c in src.iterdir() if c.name != "failed-attempts"]
+    if not unarchived:
+        return
+    target = dst if measured else dst / "failed-attempts" / f"attempt-{last}"
+    target.mkdir(parents=True, exist_ok=True)
+    for c in unarchived:
+        (shutil.copytree if c.is_dir() else shutil.copy2)(c, target / c.name)
+
+
+def _combine_waves(slot, run_id, block, branch, waves):
+    measured = [w for w, (_, st) in waves.items() if st["runs"][0]["status"] == "ok"]
+    if measured and (len(measured) > 1 or max(waves) > measured[0]):
+        raise MergeError(f"slot {slot}: có lần chạy lại sau khi lượt đã được chấm (wave {sorted(waves)})")
+    attempts, copies = [], []
+    for wave in WAVES if not measured else range(1, measured[0] + 1):
+        part = waves.get(wave)
+        offset = len(attempts)
+        for a in _attempts_of_wave(part):
+            attempts.append(a | {"n": len(attempts) + 1})
+        if part:
+            copies.append((part[0] / run_id, offset, len(attempts), bool(measured) and wave == measured[0]))
+    if measured:
+        run = dict(waves[measured[0]][1]["runs"][0])
+    else:
+        last = waves[max(waves)][1]["runs"][0] if waves else {}
+        run = {"run_id": run_id, "block": block, "branch": branch, "status": "hong",
+               "started_at": last.get("started_at"), "ended_at": last.get("ended_at")}
+    run["attempts"] = attempts
+    return run, copies
 
 
 def merge_parts(parts_dir, out):
     out = Path(out)
     if out.exists():
         raise MergeError(f"thư mục đợt đã tồn tại: {out}")
-    parts = _load_parts(parts_dir)
+    parts = _read_parts(parts_dir)
+    if not parts:
+        raise MergeError(f"không có phần nào (batch.json) trong {parts_dir}")
     first_dir, first = parts[0]
+    if not first.get("dispatch_id"):
+        raise MergeError(f"{first_dir}: thiếu dispatch_id")
     if first["batch_id"] != out.name:
         raise MergeError(f"batch_id của các phần là {first['batch_id']}, thư mục đích tên {out.name}")
     recipe_bytes = (first_dir / "recipe.yaml").read_bytes()
@@ -51,27 +113,25 @@ def merge_parts(parts_dir, out):
             raise MergeError(f"{d}: recipe.yaml khác các phần còn lại")
         if st["status"] in STATUSES_THAT_STOP_THE_MERGE:
             raise MergeError(f"{d}: phần ở trạng thái {st['status']}: {st.get('error')}")
-        slot = st["slot"]
-        if slot in by_slot:
-            raise MergeError(f"hai phần cùng slot {slot}: {by_slot[slot][0]} và {d}")
+        slot, wave = st["slot"], st.get("wave")
         if type(slot) is not int or not 1 <= slot <= len(planned):
             raise MergeError(f"{d}: slot không hợp lệ: {slot!r}")
+        if wave not in WAVES:
+            raise MergeError(f"{d}: wave không hợp lệ: {wave!r}")
+        waves = by_slot.setdefault(slot, {})
+        if wave in waves:
+            raise MergeError(f"hai phần cùng slot {slot}, wave {wave}: {waves[wave][0]} và {d}")
         expected = "b{:02d}-{}".format(*planned[slot - 1])
         if [r["run_id"] for r in st["runs"]] != [expected]:
             raise MergeError(f"{d}: slot {slot} phải có đúng một lượt run_id {expected}")
-        by_slot[slot] = (d, st)
+        waves[wave] = (d, st)
 
-    runs = []
+    runs, copies = [], []
     for slot, (block, br) in enumerate(planned, 1):
-        if slot in by_slot:
-            d, st = by_slot[slot]
-            run, reason = st["runs"][0], f"part_{st['status']}"
-        else:
-            run = {"run_id": f"b{block:02d}-{br}", "block": block, "branch": br, "status": "pending", "attempts": []}
-            reason = "no_part"
-        if run["status"] not in ("ok", "hong"):
-            _mark_hong_without_result(run, reason)
+        run_id = f"b{block:02d}-{br}"
+        run, files = _combine_waves(slot, run_id, block, br, by_slot.get(slot, {}))
         runs.append(run)
+        copies.extend((run_id, *f) for f in files)
 
     state = {k: first.get(k) for k in MUST_MATCH_ACROSS_PARTS}
     states = [st for _, st in parts]
@@ -83,10 +143,8 @@ def merge_parts(parts_dir, out):
 
     out.mkdir(parents=True)
     (out / "recipe.yaml").write_bytes(recipe_bytes)
-    for slot, (d, _) in by_slot.items():
-        run_id = runs[slot - 1]["run_id"]
-        if (d / run_id).is_dir():
-            shutil.copytree(d / run_id, out / run_id)
+    for run_id, src, offset, last, measured in copies:
+        _copy_attempt_files(src, out / run_id, offset, last, measured)
     write_json(out / "batch.json", state)
     write_report(out)
     return state

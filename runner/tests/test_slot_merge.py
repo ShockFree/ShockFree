@@ -7,13 +7,15 @@ import unittest
 from pathlib import Path
 
 from runner import regression
+from runner.backend import FakeBackend
 from runner.cli import main
-from runner.execute import read_json, run_batch, write_json
+from runner.execute import ResumeRefused, read_json, resume_batch, run_batch, write_json
 from runner.gate import GATE_BLOCK, GATE_INCONCLUSIVE, GATE_PASS, N_GATE
-from runner.merge import MergeError, merge_parts
+from runner.merge import MergeError, merge_parts, plan_retries
 from runner.recipe import REPO_ROOT, load_recipe
 
 from .test_regression import GATE_RECIPE, CountingBackend
+from .test_resume import AgentError, Interrupting
 
 quiet = lambda *_: None
 
@@ -24,11 +26,13 @@ class SlotCase(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.tmp = Path(t.name)
 
-    def part(self, slot, harm=0, fix=15, hong=0, recipe=GATE_RECIPE, batch_id="g1", where="parts"):
-        d = self.tmp / f"job{where}{slot}" / batch_id
-        backend = CountingBackend(harm, fix, hong)
-        run_batch(load_recipe(recipe), recipe, d, backend, dry_run=True, log=quiet, slot=slot)
-        dest = self.tmp / where / f"gate-part-{slot}"
+    def part(self, slot, harm=0, fix=15, hong=0, recipe=GATE_RECIPE, batch_id="g1", where="parts",
+             dispatch_id="100", wave=1, backend=None, degraded_used=0):
+        d = self.tmp / f"job{where}{slot}-{wave}" / batch_id
+        backend = backend or CountingBackend(harm, fix, hong)
+        run_batch(load_recipe(recipe), recipe, d, backend, dry_run=True, log=quiet, slot=slot,
+                  dispatch_id=dispatch_id, wave=wave, degraded_used=degraded_used)
+        dest = self.tmp / where / f"gate-part-{slot}-{wave}"
         shutil.copytree(d, dest)
         return dest
 
@@ -64,9 +68,29 @@ class Slot(SlotCase):
         with self.assertRaises(regression.GateError):
             regression.record_baseline(part, self.tmp / "b.json", allow_dry_run=True)
 
-    def test_hong_run_is_still_a_finished_part(self):
+    def test_one_job_makes_at_most_one_counted_attempt(self):
         st = read_json(self.part(1, hong=1) / "batch.json")
-        self.assertEqual((st["status"], st["runs"][0]["status"], len(st["runs"][0]["attempts"])), ("part", "hong", 3))
+        self.assertEqual((st["status"], st["runs"][0]["status"], len(st["runs"][0]["attempts"])), ("part", "hong", 1))
+
+    def test_degraded_attempts_of_earlier_waves_use_up_the_cap(self):
+        for used, attempts in ((0, 4), (2, 2), (3, 1)):
+            part = self.part(1, where=f"cap{used}", backend=AgentError(1, 99), degraded_used=used)
+            run = read_json(part / "batch.json")["runs"][0]
+            self.assertEqual((len(run["attempts"]), run["status"]), (attempts, "hong"), used)
+
+    def test_needs_a_dispatch_id_and_a_wave_within_the_rerun_limit(self):
+        for kw in ({"dispatch_id": None}, {"dispatch_id": ""}, {"wave": 0}, {"wave": 4}):
+            with self.assertRaises(ValueError):
+                self.part(1, **kw)
+
+    def test_resume_refuses_an_interrupted_part(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self.part(1, backend=Interrupting(1, 1))
+        d = self.tmp / "jobparts1-1" / "g1"
+        self.assertEqual(read_json(d / "batch.json")["status"], "interrupted")
+        with self.assertRaisesRegex(ResumeRefused, "slot"):
+            resume_batch(d, FakeBackend(1), dry_run=True, log=quiet)
+        self.assertEqual(read_json(d / "batch.json")["status"], "interrupted")
 
     def test_refused_outside_gate_recipes_and_out_of_range(self):
         for recipe, slot in ((REPO_ROOT / "recipes" / "cartfailure-wk1.yaml", 1),
@@ -93,11 +117,65 @@ class Merge(SlotCase):
         self.merge()
         self.assertEqual(self.check()["decision"], GATE_BLOCK)
 
+    def test_parts_of_two_dispatches_are_never_pooled(self):
+        self.parts(range(1, 11))
+        self.parts(range(11, N_GATE + 1), dispatch_id="101")
+        with self.assertRaisesRegex(MergeError, "dispatch_id"):
+            self.merge()
+        self.assertFalse((self.tmp / "out" / "g1").exists())
+
+    def test_rerun_wave_supplies_the_result_and_keeps_earlier_attempts(self):
+        self.parts(range(2, N_GATE + 1))
+        self.part(1, hong=1)
+        self.part(1, fix=N_GATE, wave=2)
+        run = self.merge()["runs"][0]
+        self.assertEqual(run["status"], "ok")
+        self.assertEqual([(a["n"], a["ok"]) for a in run["attempts"]], [(1, False), (2, True)])
+        d = self.tmp / "out" / "g1" / "b01-go_mo"
+        self.assertTrue((d / "verdict.json").is_file())
+        self.assertTrue((d / "failed-attempts" / "attempt-1").is_dir())
+
+    def test_dead_job_is_one_used_attempt(self):
+        self.parts(range(2, N_GATE + 1))
+        self.part(1, wave=2)
+        run = self.merge()["runs"][0]
+        self.assertEqual([(a["ok"], a["reason"]) for a in run["attempts"]], [(False, "no_part"), (True, None)])
+
+    def test_hong_after_three_waves(self):
+        self.parts(range(2, N_GATE + 1))
+        for wave in (1, 2, 3):
+            self.part(1, hong=1, wave=wave)
+        run = self.merge()["runs"][0]
+        self.assertEqual((run["status"], [a["n"] for a in run["attempts"]]), ("hong", [1, 2, 3]))
+        d = self.tmp / "out" / "g1" / "b01-go_mo" / "failed-attempts"
+        self.assertEqual(sorted(p.name for p in d.iterdir()), ["attempt-1", "attempt-2", "attempt-3"])
+
+    def test_a_rerun_after_a_measured_result_is_refused(self):
+        self.parts()
+        self.part(1, wave=2)
+        with self.assertRaisesRegex(MergeError, "slot 1"):
+            self.merge()
+
+    def test_retry_plan_lists_only_slots_without_a_result(self):
+        self.parts(range(4, N_GATE + 1))
+        self.part(1, hong=1)
+        self.part(2, backend=AgentError(1, 2))
+        broken = self.part(3)
+        self.edit(broken, lambda st: st.update(status="stopped_judge_error"))
+        recipe = load_recipe(GATE_RECIPE)
+        self.assertEqual(plan_retries(self.tmp / "parts", recipe), [{"slot": 1, "degraded_used": 0}])
+        cut = self.tmp / "parts" / "gate-part-2-1"
+        self.edit(cut, lambda st: (st.update(status="running"), st["runs"][0].update(status="running",
+                                                                                   attempts=st["runs"][0]["attempts"][:2])))
+        self.assertEqual(plan_retries(self.tmp / "parts", recipe),
+                         [{"slot": 1, "degraded_used": 0}, {"slot": 2, "degraded_used": 2}])
+        self.assertEqual(len(plan_retries(self.tmp / "nothing", recipe)), N_GATE)
+
     def test_missing_parts_count_as_hong(self):
         self.parts(range(1, 19), harm=1, fix=15)
         st = self.merge()
         self.assertEqual([r["status"] for r in st["runs"][-2:]], ["hong", "hong"])
-        self.assertEqual(st["runs"][-1]["attempts"][-1]["reason"], "no_part")
+        self.assertEqual([a["reason"] for a in st["runs"][-1]["attempts"]], ["no_part"] * 3)
         self.assertEqual(st["status"], "completed")
         self.assertEqual(self.check()["decision"], GATE_INCONCLUSIVE)
 
@@ -109,26 +187,30 @@ class Merge(SlotCase):
 
     def test_part_cut_off_mid_run_is_hong_not_scored(self):
         self.parts()
-        self.edit(self.tmp / "parts" / "gate-part-4",
-                  lambda st: (st.update(status="running"), st["runs"][0].update(status="running")))
+        self.edit(self.tmp / "parts" / "gate-part-4-1",
+                  lambda st: (st.update(status="running"), st["runs"][0].update(status="running", attempts=[])))
         run = self.merge()["runs"][3]
-        self.assertEqual((run["status"], run["attempts"][-1]["reason"]), ("hong", "part_running"))
+        self.assertEqual((run["status"], [a["reason"] for a in run["attempts"]]),
+                         ("hong", ["part_running", "no_part", "no_part"]))
 
     def test_judge_error_or_crash_stops_the_merge(self):
         self.parts()
         for status in ("stopped_judge_error", "crashed"):
-            self.edit(self.tmp / "parts" / "gate-part-2", lambda st: st.update(status=status))
+            self.edit(self.tmp / "parts" / "gate-part-2-1", lambda st: st.update(status=status))
             with self.assertRaisesRegex(MergeError, status):
                 self.merge()
         self.assertFalse((self.tmp / "out" / "g1").exists())
 
     def test_refuses_parts_that_do_not_belong_together(self):
         self.parts()
-        p = self.tmp / "parts" / "gate-part-5"
+        p = self.tmp / "parts" / "gate-part-5-1"
         good = (p / "batch.json").read_text(encoding="utf-8")
         for edit, text in ((lambda st: st.update(seed=1), "seed"),
                            (lambda st: st["code"].update(git_sha="x" * 40), "code"),
                            (lambda st: st.update(batch_id="other"), "batch_id"),
+                           (lambda st: st.update(dispatch_id="101"), "dispatch_id"),
+                           (lambda st: st.pop("dispatch_id"), "dispatch_id"),
+                           (lambda st: st.update(wave=4), "wave"),
                            (lambda st: st.update(dry_run=False), "dry_run"),
                            (lambda st: st.update(slot=6), "run_id|slot")):
             self.edit(p, edit)
@@ -143,7 +225,7 @@ class Merge(SlotCase):
     def test_refuses_two_parts_for_one_slot(self):
         self.parts()
         self.part(3, where="again")
-        shutil.copytree(self.tmp / "again" / "gate-part-3", self.tmp / "parts" / "dup")
+        shutil.copytree(self.tmp / "again" / "gate-part-3-1", self.tmp / "parts" / "dup")
         with self.assertRaisesRegex(MergeError, "slot 3"):
             self.merge()
 
@@ -172,7 +254,9 @@ class Cli(SlotCase):
     def test_slot_and_merge_exit_codes(self):
         runs = self.tmp / "runs"
         code, _ = self.cli("run", "--recipe", GATE_RECIPE, "--batch-id", "g1", "--slot", "1", "--dry-run",
-                           "--runs-dir", runs)
+                           "--dispatch-id", "100", "--wave", "1", "--degraded-used", "0", "--runs-dir", runs)
+        self.assertEqual(code, 0)
+        code, _ = self.cli("retry-plan", "--parts", runs, "--recipe", GATE_RECIPE)
         self.assertEqual(code, 0)
         code, _ = self.cli("merge", "--parts", runs, "--out", self.tmp / "out" / "g1")
         self.assertEqual(code, 0)

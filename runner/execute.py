@@ -245,7 +245,9 @@ def cancel_if_too_many_hong(state):
 def run_one(recipe, batch_dir, backend, state, run, save, wait, log):
     run_dir = batch_dir / run["run_id"]
     first = True
-    while counted_failures(run) <= MAX_RERUNS:
+    one_attempt_per_ci_job = "slot" in state
+    reruns_here = 0 if one_attempt_per_ci_job else MAX_RERUNS
+    while counted_failures(run) <= reruns_here:
         wait_for_nim(recipe, backend, wait, state, run, save, log)
         if first:
             run["status"], run["started_at"], first = "running", now(), False
@@ -255,7 +257,7 @@ def run_one(recipe, batch_dir, backend, state, run, save, wait, log):
         t0 = now()
         ok, reason, degraded, info = attempt_once(backend, ctx)
         uncounted = degraded and sum(1 for a in run["attempts"] if a.get("degraded")
-                                     and not a["counted"]) < MAX_UNCOUNTED_DEGRADED
+                                     and not a["counted"]) + state.get("degraded_used", 0) < MAX_UNCOUNTED_DEGRADED
         entry = {"n": attempt, "started_at": t0, "ended_at": now(), "ok": ok, "reason": reason,
                  "counted": not uncounted}
         if degraded:
@@ -310,13 +312,17 @@ def drive(recipe, batch_dir, backend, state, wait, log):
     return state
 
 
-def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print, wait=None, slot=None):
+def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print, wait=None, slot=None,
+              dispatch_id=None, wave=1, degraded_used=0):
     batch_dir = Path(batch_dir)
     b = recipe["batch"]
     if slot is not None:
         total = b["n_per_branch"] * len(recipe["branches"])
         if b["kind"] != "gate" or not 1 <= slot <= total:
             raise ValueError(f"--slot chỉ dùng cho đợt kind=gate, từ 1 đến {total} (kind={b['kind']}, slot={slot})")
+        if not dispatch_id or not 1 <= wave <= MAX_RERUNS + 1:
+            raise ValueError(f"--slot cần --dispatch-id và --wave từ 1 đến {MAX_RERUNS + 1} "
+                             f"(dispatch_id={dispatch_id!r}, wave={wave})")
     if batch_dir.exists():
         raise BatchExists(f"thư mục đợt đã tồn tại: {batch_dir} (không chạy thêm vào đợt cũ; "
                           f"đổi --batch-id, hoặc dùng resume cho đợt bị ngắt)")
@@ -335,7 +341,8 @@ def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print,
              "status": "running", "started_at": now(), "ended_at": None, "cancel_reason": None,
              "error": None, "code": code_version(recipe, batch_dir), "resumes": [], "nim_waits": [], "runs": runs}
     if slot is not None:
-        state.update(slot=slot, runs=[runs[slot - 1]])
+        state.update(slot=slot, dispatch_id=dispatch_id, wave=wave, degraded_used=degraded_used,
+                     runs=[runs[slot - 1]])
     with batch_lock(batch_dir):
         write_json(batch_dir / "batch.json", state)
         drive(recipe, batch_dir, backend, state, wait, log)
@@ -355,6 +362,8 @@ def resume_batch(batch_dir, backend, dry_run=False, log=print, wait=None):
             raise ResumeRefused(f"không đọc được batch.json trong {batch_dir}")
         if state["status"] not in RESUMABLE:
             raise ResumeRefused(f"đợt ở trạng thái {state['status']}, chỉ chạy tiếp được {', '.join(RESUMABLE)}")
+        if "slot" in state:
+            raise ResumeRefused("phần của run --slot không chạy tiếp được: workflow chạy lại bằng wave mới")
         if state["dry_run"] != dry_run:
             raise ResumeRefused("đợt dry-run chỉ chạy tiếp bằng --dry-run, đợt thật thì không được dùng --dry-run")
         recipe = load_recipe(batch_dir / "recipe.yaml", check_files=not dry_run)

@@ -1,0 +1,75 @@
+name: gate-slot
+
+on:
+  workflow_call:
+    inputs:
+      slot:
+        type: number
+        required: true
+      wave:
+        type: number
+        required: true
+      degraded_used:
+        type: number
+        required: true
+      recipe:
+        type: string
+        required: true
+      batch_id:
+        type: string
+        required: true
+    secrets:
+      NVIDIA_API_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTHONUTF8: "1"
+  RECIPE: ${{ inputs.recipe }}
+  BATCH: ${{ inputs.batch_id }}
+
+jobs:
+  luot:
+    name: one attempt
+    runs-on: ${{ vars.GATE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 345
+    steps:
+      - name: refuse re-run, a measured lượt is never replaced
+        if: ${{ github.run_attempt != 1 }}
+        run: |
+          echo "Không chạy lại lượt trong cùng đợt. Dispatch mới với batch_id mới."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.15"
+      - run: python -m pip install PyYAML==6.0.5
+      - name: render, pull and push images to the local registry
+        timeout-minutes: 30
+        run: cd aftershock-prep && bash sandbox.sh prepare
+      - name: run one lượt, a failed attempt is recorded and exits 0
+        timeout-minutes: 290
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          SLOT: ${{ inputs.slot }}
+          WAVE: ${{ inputs.wave }}
+          DEGRADED_USED: ${{ inputs.degraded_used }}
+          DISPATCH: ${{ github.run_id }}
+        run: >-
+          python -m runner run --recipe "$RECIPE" --batch-id "$BATCH" --slot "$SLOT" --nim-wait-max 1h
+          --dispatch-id "$DISPATCH" --wave "$WAVE" --degraded-used "$DEGRADED_USED"
+      - name: upload lượt
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gate-part-${{ inputs.slot }}-${{ inputs.wave }}
+          path: aftershock-prep/results/runs/${{ inputs.batch_id }}
+          if-no-files-found: ignore

@@ -1,4 +1,5 @@
 import argparse
+import json
 import re
 import sys
 from datetime import datetime
@@ -7,7 +8,7 @@ from pathlib import Path
 from .backend import FakeBackend, RealBackend
 from .execute import BatchExists, JudgeFailed, ResumeRefused, read_json, resume_batch, run_batch
 from .gate import GATE_BLOCK, GATE_INCONCLUSIVE, GATE_PASS
-from .merge import MergeError, merge_parts
+from .merge import MergeError, merge_parts, plan_retries
 from .nim import NimWait
 from .recipe import REPO_ROOT, RecipeError, load_recipe
 from .regression import GateError, check_batch, record_baseline, summary
@@ -36,6 +37,12 @@ def main(argv=None):
     r.add_argument("--fake-fail-rate", type=float, default=0.0, help="(dry-run) xác suất lỗi hạ tầng giả mỗi bước")
     r.add_argument("--runs-dir", default=str(RUNS_DIR))
     r.add_argument("--slot", type=int, help="(đợt gate) chỉ chạy lượt thứ K của lịch, từ 1; ghép bằng merge")
+    r.add_argument("--dispatch-id", help="(--slot) id của lần dispatch; merge không ghép hai id khác nhau")
+    r.add_argument("--wave", type=int, default=1, help="(--slot) lần thử thứ mấy của lượt, 1 đến 3")
+    r.add_argument("--degraded-used", type=int, default=0, help="(--slot) số lần DEGRADED không tính ở wave trước")
+    rp = sub.add_parser("retry-plan", help="in JSON các slot chưa có kết quả, cho wave chạy lại")
+    rp.add_argument("--parts", required=True)
+    rp.add_argument("--recipe", required=True)
     m = sub.add_parser("merge", help="ghép các phần --slot thành một đợt gate")
     m.add_argument("--parts", required=True, help="thư mục chứa các phần (mỗi phần một thư mục con)")
     m.add_argument("--out", required=True, help="thư mục đợt sẽ tạo; tên phải bằng batch id của các phần")
@@ -78,6 +85,9 @@ def main(argv=None):
             res = check_batch(a.batch, a.baseline, a.allow_dry_run)
             print(summary(res))
             return GATE_EXIT[res["decision"]]
+        if a.cmd == "retry-plan":
+            print(json.dumps(plan_retries(a.parts, load_recipe(a.recipe)), separators=(",", ":")))
+            return 0
         if a.cmd == "merge":
             state = merge_parts(a.parts, a.out)
             print(f"đợt {state['batch_id']}: {state['status']} → {a.out}")
@@ -95,7 +105,8 @@ def main(argv=None):
             bid = a.batch_id or f"{recipe['recipe']}-{recipe['batch']['kind']}-{datetime.now():%Y%m%d-%H%M%S}"
             backend = FakeBackend(recipe["batch"]["seed"], a.fake_fail_rate) if a.dry_run else RealBackend()
             bdir = Path(a.runs_dir) / bid
-            state = run_batch(recipe, a.recipe, bdir, backend, dry_run=a.dry_run, wait=wait, slot=a.slot)
+            state = run_batch(recipe, a.recipe, bdir, backend, dry_run=a.dry_run, wait=wait, slot=a.slot,
+                              dispatch_id=a.dispatch_id, wave=a.wave, degraded_used=a.degraded_used)
         write_report(bdir)
         print(f"đợt {state['batch_id']}: {state['status']} → {bdir}")
         return 0 if state["status"] in ("completed", "part") else 4
