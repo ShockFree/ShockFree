@@ -21,6 +21,7 @@ oracle/                 harm and fix oracles: `python -m oracle collect|judge`
 runner/                 batch runner, Fisher/Holm stats, decision gate, report, regression gate:
                         `python -m runner run|report|validate|gate-record|gate-check`
 recipes/                công thức (YAML) for each đợt
+.github/workflows/      tests.yml: offline tests on push and workflow_dispatch, no secrets
 ```
 
 - `docs/spec.md` is the design spec and the source of truth, in Vietnamese. Use the spec's glossary (*Thuật ngữ*) terms: lượt chạy, oracle, nhánh, đợt, điều kiện sẵn sàng, yếu tố mồi.

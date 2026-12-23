@@ -1,0 +1,55 @@
+# Test offline: không cần cluster, không gọi NIM, không dùng secret nào.
+# Cố ý không có pull_request: repo public, không chạy workflow cho PR từ fork (spec, mục Rủi ro).
+name: tests
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]   # máy phát triển là Windows, runner của gate là Linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - run: python -m pip install PyYAML==6.0.5
+      # Một bộ test lỗi không che các bộ còn lại
+      - name: agent
+        if: ${{ !cancelled() }}
+        run: python -m unittest discover -s agent/tests -t .
+      - name: oracle
+        if: ${{ !cancelled() }}
+        run: python -m unittest discover -s oracle/tests -t .
+      - name: runner
+        if: ${{ !cancelled() }}
+        run: python -m unittest discover -s runner/tests -t .
+      - name: sbutil
+        if: ${{ !cancelled() }}
+        run: python -m unittest discover -s aftershock-prep/tests
+      - name: shell syntax
+        if: ${{ !cancelled() }}
+        run: for f in aftershock-prep/*.sh aftershock-prep/controls/*.sh oracle/live.sh; do bash -n "$f" || exit 1; done
+      - name: recipes
+        if: ${{ !cancelled() }}
+        run: for f in recipes/*.yaml; do python -m runner validate --recipe "$f" || exit 1; done
