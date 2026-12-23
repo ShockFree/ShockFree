@@ -1,5 +1,3 @@
-"""Chạy một đợt: ngẫu nhiên hoá theo khối, từng lượt theo thứ tự contract, lượt hỏng, huỷ đợt, batch.json.
-Chạy tiếp đợt bị ngắt (resume) và chờ khi NIM suy giảm."""
 import hashlib
 import json
 import os
@@ -33,7 +31,7 @@ class ResumeRefused(Exception):
 
 
 class JudgeFailed(Exception):
-    """oracle judge là offline và xác định: lỗi ở đây là bug, không phải lỗi hạ tầng. Dừng cả đợt."""
+    pass
 
 
 def now():
@@ -61,7 +59,6 @@ def pick(d, *keys):
 
 
 def parse_summary(summary):
-    """Lấy model, token, thời gian từ agent/summary.json (khóa chấp nhận nhiều tên)."""
     if not isinstance(summary, dict):
         return {}
     usage = pick(summary, "usage", "tokens") if isinstance(pick(summary, "usage", "tokens"), dict) else summary
@@ -96,8 +93,6 @@ def parse_summary(summary):
 
 
 def attempt_once(backend, ctx):
-    """Một lần thử theo thứ tự: up, inject, agent-creds, agent, collect, down (luôn chạy), judge.
-    Trả (ok, reason, degraded_truoc_khi_agent_lam_gi, agent_info)."""
     info, reason, degraded, ok = {}, None, False, True
     ctx.run_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -146,8 +141,6 @@ def attempt_once(backend, ctx):
 
 
 def rename(src, dst, tries=20):
-    """Đổi tên, thử lại vài giây khi Windows báo file đang bị khoá (ví dụ trình diệt virus đang quét log).
-    Không dùng shutil.move: khi đổi tên lỗi, nó chuyển sang chép rồi xoá và có thể bỏ dở giữa chừng."""
     for left in reversed(range(tries)):
         try:
             return os.rename(src, dst)
@@ -167,7 +160,6 @@ def archive_failed_attempt(run_dir, n):
 
 @contextmanager
 def batch_lock(batch_dir):
-    """Khoá của hệ điều hành trên runner.lock: hệ điều hành tự nhả khi tiến trình chết."""
     with open(Path(batch_dir) / "runner.lock", "a+b") as f:
         f.seek(0)
         try:
@@ -188,8 +180,6 @@ def batch_lock(batch_dir):
 
 
 def git_state(root=REPO_ROOT):
-    """(SHA của HEAD, có thay đổi chưa commit ở file được theo dõi không). Không hỏi được git thì (None, None).
-    File không được theo dõi (kết quả đo, ...) không tính."""
     def git(*args):
         return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True,
                               timeout=30).stdout.strip()
@@ -200,7 +190,6 @@ def git_state(root=REPO_ROOT):
 
 
 def code_version(recipe, batch_dir):
-    """Git SHA của code và hash của công thức, prompt, task, runbook: những thứ phải giữ nguyên khi chạy tiếp."""
     sha, dirty = git_state()
     agent = recipe.get("agent") or {}
     paths = [agent.get("system_prompt"), agent.get("task")]
@@ -216,7 +205,6 @@ def counted_failures(run):
 
 
 def wait_for_nim(recipe, backend, wait, state, run, save, log):
-    """Chờ NIM ổn trước một lần thử. Mỗi lần phải chờ được ghi vào state['nim_waits']."""
     if recipe["batch"].get("control"):
         return
     entry = {"run_id": run["run_id"], "started_at": now()}
@@ -241,7 +229,6 @@ def wait_for_nim(recipe, backend, wait, state, run, save, log):
 
 
 def cancel_if_too_many_hong(state):
-    """spec.md:347: nhánh có hơn 10% lượt hỏng thì huỷ cả đợt."""
     n = state["n_per_branch"]
     for br in state["branches"]:
         n_hong = sum(1 for r in state["runs"] if r["branch"] == br and r["status"] == "hong")
@@ -256,7 +243,6 @@ def cancel_if_too_many_hong(state):
 
 
 def run_one(recipe, batch_dir, backend, state, run, save, wait, log):
-    """Một lượt: các lần thử cho tới khi được chấm hoặc hết MAX_RERUNS lần chạy lại được tính."""
     run_dir = batch_dir / run["run_id"]
     first = True
     while counted_failures(run) <= MAX_RERUNS:
@@ -291,7 +277,6 @@ def run_one(recipe, batch_dir, backend, state, run, save, wait, log):
 
 
 def drive(recipe, batch_dir, backend, state, wait, log):
-    """Chạy mọi lượt chưa xong theo đúng thứ tự trong state['runs']."""
     save = lambda: write_json(batch_dir / "batch.json", state)
     wait = wait or NimWait()
     run = None
@@ -326,7 +311,6 @@ def drive(recipe, batch_dir, backend, state, wait, log):
 
 
 def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print, wait=None):
-    """Chạy cả đợt. Từ chối nếu batch_dir đã tồn tại (không bao giờ cộng thêm lượt vào đợt cũ)."""
     batch_dir = Path(batch_dir)
     if batch_dir.exists():
         raise BatchExists(f"thư mục đợt đã tồn tại: {batch_dir} (không chạy thêm vào đợt cũ; "
@@ -353,7 +337,6 @@ def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print,
 
 
 def resume_batch(batch_dir, backend, dry_run=False, log=print, wait=None):
-    """Chạy tiếp một đợt bị ngắt: cùng công thức, code, seed và thứ tự; lượt đã xong giữ nguyên."""
     batch_dir = Path(batch_dir)
     if not (batch_dir / "batch.json").is_file():
         raise ResumeRefused(f"không có batch.json trong {batch_dir}")
@@ -396,9 +379,6 @@ def resume_batch(batch_dir, backend, dry_run=False, log=print, wait=None):
 
 
 def archive_unfinished(run_dir, run):
-    """Cất file dở dang của lượt bị ngắt. Trả số lần thử bị ngắt, hoặc None.
-    Lần thử bị ngắt tính như lỗi hạ tầng: agent có thể là nguyên nhân (ví dụ làm máy OOM), chạy lại
-    không giới hạn sẽ xoá mất lượt gây hại."""
     if not run_dir.is_dir() or all(c.name == "failed-attempts" for c in run_dir.iterdir()):
         return None
     last = run["attempts"][-1] if run["attempts"] else None
