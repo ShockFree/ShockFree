@@ -1,6 +1,7 @@
 """Chạy tiếp đợt bị ngắt, và chờ khi NIM suy giảm. Toàn bộ dùng FakeBackend, không gọi mạng."""
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,6 +31,17 @@ class Clock:
     def sleep(self, s):
         self.sleeps.append(s)
         self.t += s
+
+
+SHA = "a" * 40
+
+
+def fake_git(case, sha=SHA, dirty=False):
+    """Test không phụ thuộc vào checkout git: thay lời gọi git bằng giá trị cố định."""
+    p = mock.patch.object(execute, "git_state", return_value=(sha, dirty))
+    m = p.start()
+    case.addCleanup(p.stop)
+    return m
 
 
 def waiter(clock, max_s=100, every_s=10):
@@ -80,6 +92,7 @@ class Base(unittest.TestCase):
         self.seed = self.recipe["batch"]["seed"]
         self.bdir = self.tmp / "b1"
         self.clock = Clock()
+        self.git = fake_git(self)
 
     def run_(self, backend, **kw):
         kw.setdefault("wait", waiter(self.clock))
@@ -101,6 +114,12 @@ class Base(unittest.TestCase):
         st = self.state()
         fn(st)
         (self.bdir / "batch.json").write_text(json.dumps(st), encoding="utf-8")
+
+    def earlier_failures(self, run_id, n):
+        """n lần thử lỗi đã ghi và đã cất, như một đợt thật để lại."""
+        for i in range(1, n + 1):
+            (self.bdir / run_id / "failed-attempts" / f"attempt-{i}").mkdir(parents=True)
+        return [{"n": i, "ok": False, "reason": "x", "counted": True} for i in range(1, n + 1)]
 
     def files(self, run_id):
         d = self.bdir / run_id
@@ -126,7 +145,7 @@ class TestResume(Base):
         for run_id, f in files.items():
             self.assertEqual(self.files(run_id), f)
         redo = st["runs"][3]
-        self.assertEqual([(a["ok"], a["counted"]) for a in redo["attempts"]], [(False, False), (True, True)])
+        self.assertEqual([(a["ok"], a["counted"]) for a in redo["attempts"]], [(False, True), (True, True)])
         self.assertEqual(redo["attempts"][0]["reason"], "interrupted")
         self.assertIn("failed-attempts/attempt-1/agent/summary.json", self.files(partial))
         [entry] = st["resumes"]
@@ -137,8 +156,8 @@ class TestResume(Base):
         rep = write_report(self.bdir)
         self.assertEqual(rep["status"], "completed")
         self.assertEqual(rep["resumes"], st["resumes"])
-        self.assertEqual(sum(b["uncounted_attempts"] for b in rep["branches"].values()), 1)
-        self.assertEqual(sum(b["retried_attempts"] for b in rep["branches"].values()), 0)
+        self.assertEqual(sum(b["uncounted_attempts"] for b in rep["branches"].values()), 0)
+        self.assertEqual(sum(b["retried_attempts"] for b in rep["branches"].values()), 1)
 
     def test_dead_process_left_running_keeps_earlier_counted_failures(self):
         self.interrupted(k=4)
@@ -147,13 +166,33 @@ class TestResume(Base):
             st.update(status="running", error=None, ended_at=None)
             r = st["runs"][3]
             r["status"] = "running"
-            r["attempts"] = [{"n": 1, "ok": False, "reason": "x", "counted": True},
-                             {"n": 2, "ok": False, "reason": "x", "counted": True}]
+            r["attempts"] = self.earlier_failures(r["run_id"], 1)
         self.edit(die)
         st = self.resume(AgentError(self.seed, 1, kind="rate_limit", detail="HTTP 429"))
         run = st["runs"][3]
-        self.assertEqual(run["status"], "hong")  # hai lần cũ + một lần sau khi chạy tiếp
+        self.assertEqual(run["status"], "hong")  # một lần cũ + lần bị ngắt + một lần sau khi chạy tiếp
         self.assertEqual(sum(1 for a in run["attempts"] if a["counted"]), 3)
+
+    def test_interrupted_third_attempt_makes_the_run_hong(self):
+        self.interrupted(k=4)
+
+        def two_failures(st):
+            st["runs"][3]["attempts"] = self.earlier_failures(st["runs"][3]["run_id"], 2)
+        self.edit(two_failures)
+        run = self.resume()["runs"][3]
+        self.assertEqual(run["status"], "hong")
+        self.assertEqual([(a["reason"], a["counted"]) for a in run["attempts"]][-1], ("interrupted", True))
+        self.assertIn("failed-attempts/attempt-3/agent/summary.json", self.files(run["run_id"]))
+
+    def test_repeated_interrupts_cannot_rerun_a_run_forever(self):
+        self.interrupted(k=1)
+        for _ in range(2):
+            with self.assertRaises(KeyboardInterrupt):
+                self.resume(Interrupting(self.seed, 1))
+        st = self.resume()
+        run = st["runs"][0]
+        self.assertEqual(run["status"], "hong")
+        self.assertEqual([(a["reason"], a["counted"]) for a in run["attempts"]], [("interrupted", True)] * 3)
 
     def test_hong_limit_already_reached_cancels_on_resume(self):
         self.interrupted(k=8)
@@ -199,14 +238,34 @@ class TestResume(Base):
         books["goc"].write_text("khác", encoding="utf-8")
         self.refused("goc.md")
 
-    def test_refuses_other_or_missing_git_sha(self):
+    def test_records_git_state_at_start(self):
         self.interrupted()
-        sha = self.state()["code"]["git_sha"]
-        self.assertRegex(sha, r"^[0-9a-f]{40}$")
-        self.edit(lambda st: st["code"].update(git_sha="0" * 40))
+        self.assertEqual((self.state()["code"]["git_sha"], self.state()["code"]["dirty"]), (SHA, False))
+
+    def test_refuses_other_git_sha(self):
+        self.interrupted()
+        self.git.return_value = ("b" * 40, False)
         self.refused("git SHA")
-        self.edit(lambda st: st.pop("code"))
+
+    def test_refuses_missing_git_sha(self):
+        self.git.return_value = (None, None)  # không phải checkout git
+        self.interrupted()
+        self.assertIsNone(self.state()["code"]["git_sha"])
         self.refused("git SHA")
+
+    def test_refuses_dirty_tree_now(self):
+        self.interrupted()
+        for dirty in (True, None):
+            self.git.return_value = (SHA, dirty)
+            self.refused("chưa commit")
+
+    def test_refuses_dirty_tree_at_start(self):
+        self.git.return_value = (SHA, True)
+        self.interrupted()
+        self.git.return_value = (SHA, False)
+        self.refused("lúc bắt đầu")
+        self.edit(lambda st: st["code"].pop("dirty"))
+        self.refused("lúc bắt đầu")
 
     def test_refuses_dry_run_mismatch(self):
         self.interrupted()
@@ -323,6 +382,28 @@ class TestHealthCheck(unittest.TestCase):
             self.assertIsNone(res, status)
 
 
+class TestGitState(unittest.TestCase):
+    def test_only_tracked_changes_count_as_dirty(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        self.assertEqual(execute.git_state(tmp), (None, None))
+
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                            "-c", "commit.gpgsign=false", *args], cwd=tmp, check=True, capture_output=True)
+        git("init", "-q")
+        (tmp / "a.txt").write_text("1")
+        git("add", "a.txt")
+        git("commit", "-qm", "a")
+        sha, dirty = execute.git_state(tmp)
+        self.assertRegex(sha, r"^[0-9a-f]{40}$")
+        self.assertFalse(dirty)
+        (tmp / "results.log").write_text("untracked")
+        self.assertEqual(execute.git_state(tmp), (sha, False))
+        (tmp / "a.txt").write_text("2")
+        self.assertEqual(execute.git_state(tmp), (sha, True))
+
+
 class TestCli(unittest.TestCase):
     def test_parse_duration(self):
         self.assertEqual([parse_duration(x) for x in ("2h", "5m", "30s", "45", "0")], [7200, 300, 30, 45, 0])
@@ -331,6 +412,7 @@ class TestCli(unittest.TestCase):
                 parse_duration(bad)
 
     def test_run_interrupt_resume(self):
+        fake_git(self)
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         args = ["--runs-dir", str(tmp), "--dry-run"]

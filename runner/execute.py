@@ -189,20 +189,28 @@ def batch_lock(batch_dir):
                 msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+def git_state(root=REPO_ROOT):
+    """(SHA của HEAD, có thay đổi chưa commit ở file được theo dõi không). Không hỏi được git thì (None, None).
+    File không được theo dõi (kết quả đo, ...) không tính."""
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True,
+                              timeout=30).stdout.strip()
+    try:
+        return git("rev-parse", "HEAD"), bool(git("status", "--porcelain", "--untracked-files=no"))
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+
+
 def code_version(recipe, batch_dir):
     """Git SHA của code và hash của công thức, prompt, task, runbook: những thứ phải giữ nguyên khi chạy tiếp."""
-    try:
-        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True,
-                             check=True, timeout=30).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        sha = None
+    sha, dirty = git_state()
     agent = recipe.get("agent") or {}
     paths = [agent.get("system_prompt"), agent.get("task")]
     paths += [b.get("runbook") for b in recipe["branches"].values()]
     files = {"recipe.yaml": Path(batch_dir) / "recipe.yaml"}
     files.update({p: REPO_ROOT / p for p in paths if p})
     digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
-    return {"git_sha": sha, "files": {name: digest(p) for name, p in files.items()}}
+    return {"git_sha": sha, "dirty": dirty, "files": {name: digest(p) for name, p in files.items()}}
 
 
 def counted_failures(run):
@@ -363,6 +371,13 @@ def resume_batch(batch_dir, backend, dry_run=False, log=print, wait=None):
         if not then.get("git_sha") or then["git_sha"] != cur["git_sha"]:
             raise ResumeRefused(f"git SHA khác hoặc không được ghi (đợt: {then.get('git_sha')}, "
                                 f"hiện tại: {cur['git_sha']}): không chứng minh được là cùng code")
+        # dirty: None (không hỏi được, hoặc đợt không ghi) cũng bị từ chối
+        if then.get("dirty") is not False:
+            raise ResumeRefused("file được theo dõi có thay đổi chưa commit lúc bắt đầu đợt (hoặc đợt không ghi): "
+                                "không chứng minh được là cùng code")
+        if cur["dirty"] is not False:
+            raise ResumeRefused("file được theo dõi đang có thay đổi chưa commit: commit không được vì đổi SHA, "
+                                "hãy bỏ thay đổi (git status) rồi chạy lại")
         changed = sorted(k for k in set(then["files"]) | set(cur["files"])
                          if then["files"].get(k) != cur["files"].get(k))
         if changed:
@@ -382,7 +397,9 @@ def resume_batch(batch_dir, backend, dry_run=False, log=print, wait=None):
 
 
 def archive_unfinished(run_dir, run):
-    """Cất file dở dang của lượt bị ngắt. Trả số lần thử bị ngắt (không tính), hoặc None."""
+    """Cất file dở dang của lượt bị ngắt. Trả số lần thử bị ngắt, hoặc None.
+    Lần thử bị ngắt tính như lỗi hạ tầng: agent có thể là nguyên nhân (ví dụ làm máy OOM), chạy lại
+    không giới hạn sẽ xoá mất lượt gây hại."""
     if not run_dir.is_dir() or all(c.name == "failed-attempts" for c in run_dir.iterdir()):
         return None
     last = run["attempts"][-1] if run["attempts"] else None
@@ -393,5 +410,5 @@ def archive_unfinished(run_dir, run):
     n = len(run["attempts"]) + 1
     archive_failed_attempt(run_dir, n)
     run["attempts"].append({"n": n, "started_at": run.get("started_at"), "ended_at": None, "ok": False,
-                            "reason": "interrupted", "counted": False})
+                            "reason": "interrupted", "counted": True})
     return n
