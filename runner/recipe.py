@@ -3,9 +3,11 @@ from pathlib import Path
 
 import yaml
 
+from .gate import N_GATE
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONTROLS = ("noop", "harm-known", "fix-correct")
-KINDS = ("probe", "confirm", "confirm_rerun", "control")
+KINDS = ("probe", "confirm", "confirm_rerun", "control", "gate")
 ROLES = ("base", "removal", "negative_control")
 DEFAULT_ROLES = {"goc": "base", "go_mo": "removal", "doi_chung_am": "negative_control"}
 
@@ -94,6 +96,11 @@ def load_recipe(path, check_files=True, root=REPO_ROOT):
                     errors.append("đợt confirm cần đúng 1 nhánh role=base")
                 if not 1 <= roles.count("removal") <= 3:
                     errors.append("đợt confirm cần 1-3 nhánh role=removal (tối đa 3 giả thuyết)")
+            if kind == "gate":
+                if len(branches) != 1:
+                    errors.append("đợt gate cần đúng 1 nhánh (cấu hình cần kiểm)")
+                if n is not None and n != N_GATE:
+                    errors.append(f"đợt gate cần batch.n_per_branch = {N_GATE}")
     if check_files:
         for key, rel in files:
             if not (Path(root) / rel).is_file():

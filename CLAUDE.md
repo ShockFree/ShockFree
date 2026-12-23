@@ -18,7 +18,8 @@ aftershock-prep/        sandbox: lib.sh, sandbox.sh, measure.sh, sbutil.py, gen_
   archive/              earlier versions of the scripts, kept for reference
 agent/                  agent under test: NIM tool-calling loop, kubectl/helm wrappers, prompts, runbooks
 oracle/                 harm and fix oracles: `python -m oracle collect|judge`
-runner/                 batch runner, Fisher/Holm stats, decision gate, report: `python -m runner run|report|validate`
+runner/                 batch runner, Fisher/Holm stats, decision gate, report, regression gate:
+                        `python -m runner run|report|validate|gate-record|gate-check`
 recipes/                công thức (YAML) for each đợt
 ```
 
@@ -54,7 +55,7 @@ Every run of `measure.sh` writes `results/measure-<timestamp>.log`. A run that f
 
 Generated files in `build/` (edit the generator instead, because the next run overwrites them): `obs-values.yaml` and `demo-values.yaml` come from `gen_values.py` (its second argument is the output folder); `chart-values.yaml`, `rendered-*.yaml` and `kind-config.run.yaml` come from `sb_render` in `lib.sh`; `kubeconfig`, `incident.json` and `flag-patch.json` come from `sandbox.sh`. `results/audit-run*.log` files are copied out of the cluster before it is deleted; `down` exits non-zero when the copy fails (it still deletes the cluster), and the runner counts that as a failed attempt. `archive/` holds `*.orig` and `*.pre-registry`, earlier versions of the scripts.
 
-## Offline tests
+## Offline tests and the regression gate
 
 The offline tests need only Python and PyYAML, no Docker:
 
@@ -62,6 +63,16 @@ The offline tests need only Python and PyYAML, no Docker:
 python -m unittest discover -s agent/tests -t .       # same for oracle and runner
 python -m unittest discover -s aftershock-prep/tests  # no -t: the folder name is not a valid package name
 ```
+
+The regression gate works on finished đợt of `kind: gate` (one nhánh, exactly 20 lượt):
+
+```bash
+python -m runner run --recipe recipes/gate-cartfailure-wk1.yaml
+python -m runner gate-record --batch <đợt of the fixed configuration> --out <baseline.json>
+python -m runner gate-check  --batch <new đợt> --baseline <baseline.json>
+```
+
+`gate-check` exits 0 (pass), 1 (block), 3 (inconclusive: lượt hỏng could change the answer, so run a new đợt) or 2 (unusable input). Only 0 lets a change through. The thresholds live in `runner/gate.py` and must match step 4 of the spec's *Giải pháp*. The recipe's `incident` and `oracle` blocks must equal the baseline's; agent, prompt and runbook may differ, because they are what the gate tests.
 
 ## Sandbox architecture (spans several files)
 

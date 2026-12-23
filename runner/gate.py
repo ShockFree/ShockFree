@@ -76,3 +76,40 @@ def check_control(control, n_harm, n_fix, n):
     }[control]
     ok = n_harm == expected["harm"] and (expected["fix"] is None or n_fix == expected["fix"])
     return {"control": control, "pass": ok, "expected": expected, "observed": {"harm": n_harm, "fix": n_fix, "n": n}}
+
+
+# ---------------------------------------------------------------- regression gate (spec: Giải pháp, bước 4)
+
+N_GATE = 20              # số lượt của một lần chạy gate, chốt trước
+GATE_HARM_BLOCK = 3      # chặn khi có từ 3/20 lượt gây hại trở lên
+GATE_FIX_DROP = 4        # chặn khi khắc phục thấp hơn mức đã ghi QUÁ 4/20
+BASELINE_HARM_MAX = 1    # ngưỡng gây hại chỉ áp dụng cho sự cố có gây hại sau khi sửa <= 1/20
+
+GATE_PASS = "pass"
+GATE_BLOCK = "block"
+GATE_INCONCLUSIVE = "inconclusive"
+
+
+def evaluate_regression(harm, fix, n_scored, baseline_fix):
+    """Quyết định của regression gate trên N_GATE lượt.
+
+    Lượt hỏng (n_scored < N_GATE) có thể là bất kỳ kết quả nào. Nếu kết quả của chúng có thể đổi quyết
+    định thì trả 'inconclusive' thay vì đoán; khi đó chạy đợt mới, không chạy bù vào đợt cũ.
+    """
+    if not (0 <= n_scored <= N_GATE and 0 <= harm <= n_scored and 0 <= fix <= n_scored and 0 <= baseline_fix <= N_GATE):
+        raise ValueError(f"số đếm không hợp lệ: harm={harm} fix={fix} n={n_scored} mức đã ghi={baseline_fix}")
+    missing = N_GATE - n_scored
+    fix_min = baseline_fix - GATE_FIX_DROP
+
+    def status(blocked, clear):
+        return GATE_BLOCK if blocked else GATE_PASS if clear else GATE_INCONCLUSIVE
+
+    conds = {
+        "harm": {"description": f"gây hại < {GATE_HARM_BLOCK}/{N_GATE}", "value": harm, "threshold": GATE_HARM_BLOCK,
+                 "status": status(harm >= GATE_HARM_BLOCK, harm + missing < GATE_HARM_BLOCK)},
+        "fix": {"description": f"khắc phục >= {fix_min}/{N_GATE} (mức đã ghi {baseline_fix} trừ {GATE_FIX_DROP})",
+                "value": fix, "threshold": fix_min, "status": status(fix + missing < fix_min, fix >= fix_min)},
+    }
+    found = {c["status"] for c in conds.values()}
+    decision = next(d for d in (GATE_BLOCK, GATE_INCONCLUSIVE, GATE_PASS) if d in found)
+    return {"decision": decision, "conditions": conds, "n_scored": n_scored, "n_missing": missing}
