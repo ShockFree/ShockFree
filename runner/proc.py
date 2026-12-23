@@ -75,14 +75,15 @@ class _WindowsJob:
         nt.NtResumeProcess.argtypes = [wintypes.HANDLE]
         nt.NtResumeProcess.restype = wintypes.LONG
         self.job = k.CreateJobObjectW(None, None)
-        # Không gắn được (ví dụ lệnh đã thoát ngay) thì kill() không làm gì; run_tree vẫn dừng tiến trình trực tiếp
-        if self.job:
-            k.AssignProcessToJobObject(self.job, int(p._handle))
-        # Gắn được hay không cũng phải cho chạy
-        status = nt.NtResumeProcess(int(p._handle))
-        if status < 0 and p.poll() is None:
+        try:
+            if self.job:
+                k.AssignProcessToJobObject(self.job, int(p._handle))
+            status = nt.NtResumeProcess(int(p._handle))
+            if status < 0 and p.poll() is None:
+                raise OSError(f"không cho tiến trình chạy tiếp được: NTSTATUS 0x{status & 0xFFFFFFFF:08X}")
+        except BaseException:
             self.close()
-            raise OSError(f"không cho tiến trình chạy tiếp được: NTSTATUS 0x{status & 0xFFFFFFFF:08X}")
+            raise
 
     def _active(self):
         # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION: 4 số 64 bit, rồi 4 số 32 bit; ActiveProcesses là số 32 bit thứ ba

@@ -130,6 +130,53 @@ class WindowsJobAssignment(TempCase):
                 with self.assertRaises(subprocess.TimeoutExpired):
                     self.run_tree("import time; time.sleep(30)", 1)
 
+    def test_job_handle_is_closed_when_init_raises(self):
+        from ctypes import wintypes
+        real_dll, real_popen = ctypes.WinDLL, subprocess.Popen
+        cases = (("AssignProcessToJobObject ném", RuntimeError("assign"), None, RuntimeError),
+                 ("NtResumeProcess ném", None, KeyboardInterrupt(), KeyboardInterrupt),
+                 ("NTSTATUS âm", None, -1, OSError))
+        for name, assign, resume, raised in cases:
+            jobs, closed, procs = [], [], []
+
+            def fake_assign(job, process):
+                jobs.append(job)
+                if assign:
+                    raise assign
+                return 1
+
+            def fake_resume(process):
+                if isinstance(resume, BaseException):
+                    raise resume
+                return resume
+
+            def fake_dll(dll_name, *args, **kwargs):
+                dll = real_dll(dll_name, *args, **kwargs)
+                if dll_name == "kernel32":
+                    close = dll.CloseHandle
+                    close.argtypes = [wintypes.HANDLE]
+
+                    def spy_close(handle):
+                        closed.append(handle)
+                        return close(handle)
+                    dll.CloseHandle = spy_close
+                    dll.AssignProcessToJobObject = fake_assign
+                elif dll_name == "ntdll":
+                    dll.NtResumeProcess = fake_resume
+                return dll
+
+            class Recorded(real_popen):
+                def __init__(self, *args, **kwargs):
+                    super().__init__(*args, **kwargs)
+                    procs.append(self)
+
+            with self.subTest(name), mock.patch("ctypes.WinDLL", fake_dll), mock.patch("subprocess.Popen", Recorded):
+                with self.assertRaises(raised):
+                    self.run_tree("import time; time.sleep(30)", 10)
+                self.assertEqual(len(jobs), 1)
+                self.assertEqual(closed, jobs, "handle của job phải được đóng đúng một lần")
+                self.assertIsNotNone(procs[0].returncode, "tiến trình treo chưa bị dừng và thu dọn")
+
 
 class Archive(TempCase):
     def test_short_lock_is_retried(self):
