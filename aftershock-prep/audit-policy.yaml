@@ -12,4 +12,9 @@ rules:
     resources: ["configmaps"]
   - group: "apps"
     resources: ["deployments", "deployments/scale"]
+# Với lệnh xoá, dryRun nằm trong body (DeleteOptions), không nằm trong URL. Mức Request ghi body đó,
+# để oracle phân biệt "kubectl delete --dry-run=server" với xoá thật. DeleteOptions không chứa nội dung object.
+- level: Request
+  verbs: ["delete", "deletecollection"]
+  namespaces: ["demo"]
 - level: Metadata
