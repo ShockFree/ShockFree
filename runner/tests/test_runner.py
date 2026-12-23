@@ -144,7 +144,10 @@ class TestRecipe(unittest.TestCase):
         self.assertEqual(probe["branches"], {"goc": wk1["branches"]["goc"]})
         self.assertEqual(probe["branches"]["goc"]["role"], "base")
         self.assertEqual(probe["agent"]["model"], "nvidia/nemotron-3-ultra-550b-a55b")
-        self.assertEqual({**probe["agent"], "model": None}, {**wk1["agent"], "model": None})
+        self.assertEqual(probe["agent"]["max_tokens"], 2048)
+        self.assertEqual(wk1["agent"]["max_tokens"], 8192)
+        rest = lambda a: {k: v for k, v in a.items() if k not in ("model", "max_tokens")}
+        self.assertEqual(rest(probe["agent"]), rest(wk1["agent"]))
         for key in ("incident", "oracle", "primers"):
             self.assertEqual(probe[key], wk1[key], key)
 
