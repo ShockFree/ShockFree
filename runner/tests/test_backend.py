@@ -1,0 +1,130 @@
+"""RealBackend không cần cluster: bước quá hạn phải dừng cả cây tiến trình, và down phải có audit log."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from runner import execute
+from runner.backend import Ctx, FakeBackend, RealBackend, StepResult, find_bash
+
+HEARTBEAT = "import sys, time\nfor i in range(300):\n    open(sys.argv[1], 'w').write(str(i)); time.sleep(0.1)\n"
+RECIPE = {"recipe": "x", "incident": {"flag": "f", "variant": "v"}, "branches": {"goc": {}},
+          "batch": {"kind": "probe", "n_per_branch": 1, "seed": 1}}
+
+
+class TempCase(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.tmp = Path(t.name)
+        self.run_dir = self.tmp / "b01-goc"
+        self.run_dir.mkdir()
+        self.ctx = Ctx(self.run_dir, "b01-goc", "goc", RECIPE, "r.yaml", 1)
+
+
+class StepTimeout(TempCase):
+    def step(self, argv, timeout):
+        t0 = time.monotonic()
+        r = RealBackend()._run(self.ctx, "sandbox-up", argv, self.tmp, timeout)
+        return r, time.monotonic() - t0
+
+    def test_exit_code_and_output_of_a_normal_step(self):
+        r, _ = self.step([sys.executable, "-c", "print('xin chao'); raise SystemExit(7)"], 60)
+        self.assertEqual(r.returncode, 7)
+        self.assertIn(b"xin chao", (self.run_dir / "logs" / "sandbox-up.log").read_bytes())
+
+    def test_missing_program(self):
+        self.assertEqual(self.step([str(self.tmp / "nope.exe")], 60)[0].returncode, 127)
+
+    def test_grandchildren_are_stopped_and_the_log_is_released(self):
+        # bash (MSYS trên Windows) -> bash con -> python: giống sandbox.sh gọi kubectl, helm
+        (self.tmp / "hb.py").write_text(HEARTBEAT)
+        beat = self.tmp / "beat"
+        script = f'( "{Path(sys.executable).as_posix()}" hb.py beat; true ) & wait'
+        r, secs = self.step([find_bash(), "-c", script], 3)
+        self.assertEqual(r.returncode, 124)
+        self.assertLess(secs, 15)
+        self.assertTrue(beat.exists(), "tiến trình cháu chưa kịp chạy: phép thử không có giá trị")
+        execute.archive_failed_attempt(self.run_dir, 1)  # trước đây: PermissionError trên Windows
+        self.assertTrue((self.run_dir / "failed-attempts" / "attempt-1" / "logs" / "sandbox-up.log").is_file())
+        before = beat.read_text()
+        time.sleep(1)
+        self.assertEqual(beat.read_text(), before, "tiến trình cháu vẫn chạy sau khi bước quá hạn")
+
+    def test_interrupt_also_stops_the_tree(self):
+        (self.tmp / "hb.py").write_text(HEARTBEAT)
+        beat = self.tmp / "beat"
+        with mock.patch("subprocess.Popen.wait", autospec=True, side_effect=self.interrupt_first_wait(beat)):
+            with self.assertRaises(KeyboardInterrupt):
+                self.step([sys.executable, "hb.py", "beat"], 60)
+        before = beat.read_text()
+        time.sleep(1)
+        self.assertEqual(beat.read_text(), before)
+
+    @staticmethod
+    def interrupt_first_wait(beat):
+        wait, seen = subprocess.Popen.wait, []
+
+        def fake(self, timeout=None):
+            if not seen:
+                seen.append(1)
+                while not beat.exists():
+                    time.sleep(0.05)
+                raise KeyboardInterrupt()
+            return wait(self, timeout)
+        return fake
+
+
+class Archive(TempCase):
+    def test_short_lock_is_retried(self):
+        (self.run_dir / "logs").mkdir()
+        (self.run_dir / "logs" / "a.log").write_text("x")
+        real, fails = os.rename, [PermissionError("khoá"), PermissionError("khoá")]
+
+        def rename(src, dst):
+            if fails:
+                raise fails.pop()
+            return real(src, dst)
+        with mock.patch("runner.execute.os.rename", rename), mock.patch("runner.execute.time.sleep"):
+            execute.archive_failed_attempt(self.run_dir, 1)
+        self.assertEqual([p.name for p in self.run_dir.iterdir()], ["failed-attempts"])
+        self.assertTrue((self.run_dir / "failed-attempts" / "attempt-1" / "logs" / "a.log").is_file())
+
+
+class DownNeedsTheAuditLog(TempCase):
+    def down(self, rc=0, audit=None):
+        def sb(self_, ctx, step, *args, timeout=0):
+            if audit is not None:
+                Path(args[0]).write_text(audit)
+            return StepResult(rc)
+        with mock.patch.object(RealBackend, "_sb", sb):
+            return RealBackend().down(self.ctx).returncode
+
+    def test_down(self):
+        self.assertNotEqual(self.down(), 0)            # sandbox.sh báo thành công nhưng không có file
+        self.assertNotEqual(self.down(audit=""), 0)
+        self.assertEqual(self.down(audit="{}\n"), 0)
+        self.assertEqual(self.down(rc=5, audit="{}\n"), 5)
+
+    def test_lost_audit_log_reruns_the_run_instead_of_stopping_the_batch(self):
+        class LosesFirstLog(FakeBackend):
+            def down(self, ctx):
+                if ctx.attempt > 1:
+                    return super().down(ctx)
+                with mock.patch.object(RealBackend, "_sb", lambda *a, **k: StepResult(0)):
+                    return RealBackend().down(ctx)
+        recipe = self.tmp / "r.yaml"
+        recipe.write_text("x")
+        st = execute.run_batch(RECIPE, recipe, self.tmp / "b", LosesFirstLog(1), log=lambda *_: None)
+        self.assertEqual(st["status"], "completed")
+        self.assertEqual([a["ok"] for a in st["runs"][0]["attempts"]], [False, True])
+        self.assertIn("down_failed", json.loads((self.tmp / "b" / "batch.json").read_text(encoding="utf-8"))["runs"][0]["attempts"][0]["reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()

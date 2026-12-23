@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .proc import run_tree
 from .recipe import REPO_ROOT
 
 PREP = REPO_ROOT / "aftershock-prep"
@@ -53,12 +54,11 @@ class RealBackend:
             f.write(f"$ {' '.join(map(str, argv))}\n".encode())
             f.flush()
             try:
-                p = subprocess.run(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, timeout=timeout)
+                return StepResult(run_tree(argv, cwd, f, timeout))
             except subprocess.TimeoutExpired:
                 return StepResult(124, f"{step} quá {timeout}s")
             except OSError as e:
                 return StepResult(127, f"{step}: {e}")
-        return StepResult(p.returncode)
 
     def _sb(self, ctx, step, *args, timeout=1500):
         return self._run(ctx, f"sandbox-{step}", [find_bash(), "./sandbox.sh", step, *args], self.prep, timeout)
@@ -95,7 +95,12 @@ class RealBackend:
         return self._run(ctx, "oracle-collect", argv, self.root, 900)
 
     def down(self, ctx):
-        return self._sb(ctx, "down", (ctx.run_dir / "audit.log").resolve().as_posix(), timeout=600)
+        audit = (ctx.run_dir / "audit.log").resolve()
+        r = self._sb(ctx, "down", audit.as_posix(), timeout=600)
+        # Thiếu audit log là lỗi hạ tầng (chạy lại lượt), không phải lỗi của oracle judge (dừng cả đợt)
+        if r.returncode == 0 and not (audit.is_file() and audit.stat().st_size):
+            return StepResult(1, "down không để lại audit log")
+        return r
 
     def judge(self, ctx):
         argv = [sys.executable, "-m", "oracle", "judge", "--recipe", ctx.recipe_path,

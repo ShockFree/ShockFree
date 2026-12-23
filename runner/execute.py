@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import time
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
@@ -129,12 +130,24 @@ def attempt_once(backend, ctx):
     return ok, reason, kind, info
 
 
+def rename(src, dst, tries=20):
+    """Đổi tên, thử lại vài giây khi Windows báo file đang bị khoá (ví dụ trình diệt virus đang quét log).
+    Không dùng shutil.move: khi đổi tên lỗi, nó chuyển sang chép rồi xoá và có thể bỏ dở giữa chừng."""
+    for left in reversed(range(tries)):
+        try:
+            return os.rename(src, dst)
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.5)
+
+
 def archive_failed_attempt(run_dir, n):
     dest = Path(run_dir) / "failed-attempts" / f"attempt-{n}"
     dest.mkdir(parents=True, exist_ok=True)
     for child in list(Path(run_dir).iterdir()):
         if child.name != "failed-attempts":
-            shutil.move(str(child), str(dest / child.name))
+            rename(child, dest / child.name)
 
 
 def run_batch(recipe, recipe_path, batch_dir, backend, dry_run=False, log=print):

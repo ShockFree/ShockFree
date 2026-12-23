@@ -79,6 +79,7 @@ python -m unittest discover -s aftershock-prep/tests  # no -t: the folder name i
 Keep these workarounds when you change the script:
 
 - `MSYS_NO_PATHCONV=1` stops Git Bash from rewriting `/var` and similar paths. Because of it, `curl -o /dev/null` breaks, so send curl's output to `>/dev/null`. It also means Windows programs (python, kubectl, helm, kind, docker) receive `/d/...` paths unchanged and can't open them, so `lib.sh` builds every path in the `D:/...` form (`pwd -W`), which both bash and Windows programs understand.
+- Runner steps go through `run_tree()` in `runner/proc.py`, never `subprocess.run(timeout=...)`: on a timeout that stops only bash, while kubectl or helm keep running and hold the step's log open, so Windows refuses to move the attempt's folder. `run_tree` stops the whole process tree.
 - From Python, start bash through `find_bash()` (in `runner/backend.py` and `oracle/common.py`), never a bare `"bash"`: Windows searches `System32` before `PATH`, so a bare `bash` starts WSL, where kubectl and helm don't exist (exit 127). `AFTERSHOCK_BASH` overrides the path.
 - `PYTHONUTF8=1` and `sys.stdout.reconfigure(encoding="utf-8")` let Python print Vietnamese text on a cp1252 console.
 - With Docker Desktop's containerd image store, `kind load docker-image` fails on multi-arch images. The fallback saves a single-arch tar (`docker save --platform linux/amd64`) and loads that.
