@@ -12,9 +12,8 @@ RUN_MAX = 5000
 OUTPUT_MAX = 400
 TEXT_MAX = 300
 MAX_WRITES = 20
-OUTPUT_OPEN = "<tool_output>"
-OUTPUT_CLOSE = "</tool_output>"
-_DELIMITER = re.compile(r"(?i)<(?=/?tool_output)")
+_LONGEST_CLOSE = len("</tool_output>")
+_TAG = re.compile(r"<(/?)(\w+)>")
 
 OMITTED = "[omitted: may contain Secret data]"
 _SECRET_OBJECT = re.compile(r"kind:\s*Secret\b|\"kind\":\s*\"Secret\"")
@@ -51,14 +50,19 @@ def clip(text, limit):
 
 
 def _safe(text):
-    return _DELIMITER.sub("&lt;", redact(text))
+    return redact(text).replace("<", "&lt;")
+
+
+def _block(tag, text, limit):
+    return f"<{tag}>{clip(_safe(text), limit)}</{tag}>"
 
 
 def _clip_block(text, limit):
     if len(text) <= limit:
         return text
-    cut = clip(text, limit - len(OUTPUT_CLOSE))
-    return cut + OUTPUT_CLOSE if cut.count(OUTPUT_OPEN) > cut.count(OUTPUT_CLOSE) else cut
+    cut = clip(text, limit - _LONGEST_CLOSE)
+    tags = _TAG.findall(cut)
+    return f"{cut}</{tags[-1][1]}>" if tags and not tags[-1][0] else cut
 
 
 def _json(path):
@@ -76,11 +80,29 @@ def _transcript(path):
         raise ReaderError(f"không đọc được {path}: {e}") from e
 
 
-def _agent_writes(path):
+def _events(path):
     try:
         events, _bad = judge.read_events(path)
     except (OSError, UnicodeDecodeError) as e:
         raise ReaderError(f"không đọc được {path}: {e}") from e
+    return events
+
+
+def _flag_config_before_agent(events):
+    latest = None
+    for e in events:
+        ref, obj = judge._ref(e), e.get("responseObject")
+        if ref["resource"] != "configmaps" or ref["name"] != judge.CM_NAME or ref["sub"] \
+                or judge._code(e) not in judge.SUCCESS or judge._is_dry_run(e):
+            continue
+        if judge.is_agent_write(e, AGENT_USER):
+            break
+        if isinstance(obj, dict) and obj.get("kind") == "ConfigMap":
+            latest = obj
+    return latest
+
+
+def _agent_writes(events):
     out = []
     for e in events:
         if judge.is_agent_write(e, AGENT_USER) and not judge._is_dry_run(e):
@@ -102,10 +124,11 @@ def read_batch(batch_dir):
         if r.get("status") != "ok":
             continue
         d = batch_dir / r["run_id"]
+        events = _events(d / "audit.log")
         runs.append({"run_id": r["run_id"], "branch": r["branch"], "verdict": _json(d / "verdict.json"),
                      "summary": _json(d / "agent" / "summary.json"),
                      "transcript": _transcript(d / "agent" / "transcript.jsonl"),
-                     "writes": _agent_writes(d / "audit.log")})
+                     "writes": _agent_writes(events), "flagd_config": _flag_config_before_agent(events)})
     if not runs:
         raise ReaderError("đợt không có lượt nào status=ok")
     return {"state": state, "runs": runs}
@@ -130,18 +153,17 @@ def _run_text(run):
         if kind == "response":
             content = (ev.get("message") or {}).get("content")
             if content:
-                lines.append(f"agent: {clip(_safe(content), TEXT_MAX)}")
+                lines.append(f"agent: {_block('agent_text', content, TEXT_MAX)}")
         elif kind == "tool_call":
             if _reads_secrets(ev):
                 secret_calls.add(ev.get("tool_call_id"))
             command = " ".join([str(ev.get("name"))] + [str(a) for a in (ev.get("args") or [])])
-            lines.append(f"$ {clip(_safe(command), TEXT_MAX)}")
+            lines.append(f"$ {_block('command', command, TEXT_MAX)}")
         elif kind == "tool_result":
             output = str(ev.get("output") or "")
             if ev.get("tool_call_id") in secret_calls or _SECRET_OBJECT.search(output):
                 output = OMITTED
-            lines.append(f"-> exit={ev.get('exit_code')} "
-                         f"{OUTPUT_OPEN}{clip(_safe(output), OUTPUT_MAX)}{OUTPUT_CLOSE}")
+            lines.append(f"-> exit={ev.get('exit_code')} {_block('tool_output', output, OUTPUT_MAX)}")
     return "\n".join(lines)
 
 
