@@ -146,7 +146,7 @@ class TestChatHeader(unittest.TestCase):
                         {"side_effect": urllib.error.URLError(CORE)},
                         {"side_effect": http.client.BadStatusLine(CORE)},
                         {"side_effect": ValueError(CORE)},
-                        {"return_value": Response(f"not json {CORE}".encode())}):
+                        {"side_effect": lambda *a, **k: Response(f"not json {CORE}".encode())}):
             e, _ = self.failure(CORE, **urlopen)
             self.assertEqual((e.__cause__, e.__context__), (None, None), urlopen)
         e, _ = self.failure("nvapi-FAKE\r-x")
