@@ -197,8 +197,11 @@ class Recipe(TempCase):
         g, wk1 = load_recipe(GATE_RECIPE), load_recipe(REPO_ROOT / "recipes" / "cartfailure-wk1.yaml")
         self.assertEqual(g["batch"], {"kind": "gate", "n_per_branch": N_GATE, "seed": wk1["batch"]["seed"]})
         self.assertEqual(g["branches"], {"go_mo": wk1["branches"]["go_mo"]})
-        for key in ("incident", "agent", "oracle", "primers"):
+        for key in ("incident", "oracle", "primers"):
             self.assertEqual(g[key], wk1[key], key)
+        rest = lambda a: {k: v for k, v in a.items() if k != "max_tokens"}
+        self.assertEqual(rest(g["agent"]), rest(wk1["agent"]))
+        self.assertEqual(g["agent"]["max_tokens"], 8192)
 
     def test_gate_recipe_needs_20_runs_and_one_branch(self):
         with self.assertRaisesRegex(RecipeError, "n_per_branch = 20"):
