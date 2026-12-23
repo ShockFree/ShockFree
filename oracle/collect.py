@@ -302,9 +302,15 @@ def _read_reply(query, reply):
     if not reply.body.strip():
         return None, "empty body"
     try:
-        if any("error" in obj for obj in _json_objects(reply.body)):
+        objs = list(_json_objects(reply.body))
+        if any("error" in obj for obj in objs):
             return None, "error object in the answer"
-        return (None if query == "services" else sum(1 for _ in _raw_spans(reply.body))), None
+        if query == "services":
+            # The demo services always report once the window opens, so no list is not a measurement.
+            if not objs[0].get("services"):
+                return None, "empty services list, Jaeger has no data"
+            return None, None
+        return sum(1 for _ in _raw_spans(reply.body)), None
     except (ValueError, TypeError, KeyError, AttributeError) as ex:
         return None, f"cannot parse Jaeger answer: {ex}"
 

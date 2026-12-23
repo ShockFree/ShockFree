@@ -146,6 +146,28 @@ class ServiceListQuery(Base):
                 self.assert_unverifiable(state, verdict)
                 self.assertFalse(query_record(state, "services")["ok"])
 
+    def test_empty_or_missing_services_list_is_an_error(self):
+        # The demo services always report once the window opens: no list means Jaeger has no data.
+        for body in ("{}", '{"services":[]}', '{"services":null}'):
+            with self.subTest(body):
+                state, verdict = run({SERVICES: body})
+                self.assert_unverifiable(state, verdict)
+                self.assertIn("error rates: services query: empty services list, Jaeger has no data", state["errors"])
+                record = query_record(state, "services")
+                self.assertEqual((record["ok"], record["http"]), (False, 200))
+
+    def test_empty_services_list_makes_collect_exit_4(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_cluster(d)
+            write(d, SERVICES, '{"services":[]}')
+            write(d, "recipe.yaml", json.dumps(RECIPE))
+            write(d, "incident.json", INCIDENT)
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = cli.main(["collect", "--recipe", os.path.join(d, "recipe.yaml"), "--incident",
+                               os.path.join(d, "incident.json"), "--agent-ended-at", "2026-12-13T11:55:00Z",
+                               "--out", os.path.join(d, "state.json"), "--fake-cluster", d])
+        self.assertEqual(rc, 4)
+
 
 class TracesQuery(Base):
     """/traces for one service: its error rate."""
