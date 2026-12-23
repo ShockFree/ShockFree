@@ -5,7 +5,8 @@
 #   live.sh deployments                 kubectl get deploy -n demo -o json
 #   live.sh rollout-status NAME SECS    exit 0 nếu rollout xong trong SECS giây
 #   live.sh probe                       in mã HTTP của một checkout thăm dò (user mới)
-#   live.sh jaeger PATH...              GET $JAEGER_API/PATH; in từng body, ngăn cách bằng dòng @@AS-SEP@@
+#   live.sh jaeger PATH...              GET $JAEGER_API/PATH; mỗi path in body, một dòng
+#                                       "@@AS-META@@ <mã HTTP> <số byte> <exit code của curl>", rồi @@AS-SEP@@
 #   live.sh ofrep                       POST /ofrep/v1/evaluate/flags của flagd (mọi flag)
 #   live.sh loadgen                     GET /stats/requests của Locust (load-generator)
 set -u
@@ -23,7 +24,11 @@ case "$cmd" in
     sb_probe_checkout 18080 ;;
   jaeger)
     sb_port_forward observability jaeger "$JAEGER_PORT" 16686 || exit 1
-    for p in "$@"; do curl -fsS -m 60 "$JAEGER_API/$p" || echo '{"error":"curl failed"}'; printf '\n@@AS-SEP@@\n'; done ;;
+    # Không dùng -f: collect.py cần cả mã HTTP lẫn body (404 "No traces found" không phải lỗi).
+    for p in "$@"; do
+      curl -sS -m 60 -w '\n@@AS-META@@ %{http_code} %{size_download}' "$JAEGER_API/$p"
+      printf ' %s\n@@AS-SEP@@\n' "$?"
+    done ;;
   ofrep)
     sb_port_forward demo flagd 18016 8016 || exit 1
     curl -fsS -m 30 -X POST -H 'Content-Type: application/json' -d '{"context":{}}' \

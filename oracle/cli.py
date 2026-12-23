@@ -39,6 +39,10 @@ def cmd_collect(a):
 
 
 def main(argv=None):
+    # A cp1252 console cannot print the Vietnamese messages; the traceback would turn exit 4 into exit 1.
+    for s in (sys.stdout, sys.stderr):
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(prog="python -m oracle")
     sub = p.add_subparsers(dest="cmd", required=True)
 

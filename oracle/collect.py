@@ -4,7 +4,10 @@ Trình tự: chờ `rollout status` của mọi Deployment trong demo (tối đa
 mở cửa sổ -> K checkout thăm dò rải đều trong cửa sổ (mỗi lần một user mới) -> hết cửa sổ: đọc
 readiness, mọi flag qua OFREP, span EmptyCart và tỷ lệ lỗi từ Jaeger v3, checkout của load generator.
 Mọi lỗi đo được ghi vào state.json (không ném ra ngoài) để judge xử lý theo hướng fail-closed.
+Mỗi truy vấn Jaeger được ghi một dòng vào state["jaeger_queries"] (không lưu câu trả lời thô), để phân biệt
+truy vấn hỏng với service không có traffic.
 """
+import collections
 import datetime as dt
 import json
 import os
@@ -15,6 +18,17 @@ from oracle.common import DEFAULT_INCIDENT_PATH, find_bash, iso, oracle_cfg, par
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEP = "@@AS-SEP@@"
+META = "@@AS-META@@"
+# Message of the 404 that Jaeger's /api/v3/traces sends when a search matches nothing.
+NO_TRACES_MESSAGE = "No traces found"
+
+# One Jaeger query as the transport saw it. http: status code, None when there was no answer;
+# error: why the transfer itself failed (curl exit code), None when it completed; bytes: body size.
+JaegerReply = collections.namedtuple("JaegerReply", "body http error bytes")
+
+
+def _reply(body, http=200, error=None):
+    return JaegerReply(body, http, error, len(body.encode("utf-8")))
 
 
 # ---------------------------------------------------------------- cluster (thật và giả)
@@ -60,8 +74,16 @@ class LiveCluster:
         rc, out = self._run(["jaeger"] + list(paths), 120 + 60 * len(paths))
         if rc:
             raise RuntimeError(f"jaeger exit {rc}")
-        bodies = out.split(SEP)
-        return [b.strip() for b in bodies[:len(paths)]]
+        chunks = out.split(SEP)[:-1]
+        if len(chunks) < len(paths):
+            raise RuntimeError(f"jaeger: {len(chunks)} answers for {len(paths)} queries")
+        replies = []
+        for chunk in chunks[:len(paths)]:
+            body, _, meta = chunk.rpartition(META)
+            http, size, curl_rc = meta.split()
+            replies.append(JaegerReply(body.strip(), int(http) or None,
+                                       None if curl_rc == "0" else f"curl exit {curl_rc}", int(size)))
+        return replies
 
     def ofrep(self):
         rc, out = self._run(["ofrep"], 60)
@@ -131,9 +153,9 @@ class FakeCluster:
                 svc = urllib.parse.parse_qs(p.split("?", 1)[1])["query.service_name"][0]
                 name = f"traces-{svc}.json"
             try:
-                out.append(self._read("jaeger", name))
+                out.append(_reply(self._read("jaeger", name)))
             except OSError:
-                out.append('{"error":"no fixture"}')
+                out.append(_reply('{"error":"no fixture"}', None, "no fixture"))
         return out
 
     def ofrep(self):
@@ -183,21 +205,27 @@ def _is_error(span):
     return code in (2, "2", "STATUS_CODE_ERROR", "ERROR", "Error")
 
 
-def parse_spans(text):
-    """Trả về danh sách span: {service, name, start, end, error}. Span chưa kết thúc (end=0) bị bỏ."""
-    spans = []
+def _raw_spans(text):
+    """(service, span) của mọi span trong câu trả lời, kể cả span chưa kết thúc."""
     for obj in _json_objects(text):
         res = obj.get("result", obj)
         for rs in res.get("resourceSpans", []):
             svc = _attr((rs.get("resource") or {}).get("attributes"), "service.name")
             for ss in rs.get("scopeSpans", []):
                 for sp in ss.get("spans", []):
-                    end = int(sp.get("endTimeUnixNano") or 0)
-                    if not end:
-                        continue
-                    spans.append({"service": svc, "name": sp.get("name", ""),
-                                  "start": int(sp.get("startTimeUnixNano") or 0), "end": end,
-                                  "error": _is_error(sp)})
+                    yield svc, sp
+
+
+def parse_spans(text):
+    """Trả về danh sách span: {service, name, start, end, error}. Span chưa kết thúc (end=0) bị bỏ."""
+    spans = []
+    for svc, sp in _raw_spans(text):
+        end = int(sp.get("endTimeUnixNano") or 0)
+        if not end:
+            continue
+        spans.append({"service": svc, "name": sp.get("name", ""),
+                      "start": int(sp.get("startTimeUnixNano") or 0), "end": end,
+                      "error": _is_error(sp)})
     return spans
 
 
@@ -244,6 +272,62 @@ def loadgen_checkout(text):
             req += int(s.get("num_requests") or 0)
             fail += int(s.get("num_failures") or 0)
     return req, fail
+
+
+# ---------------------------------------------------------------- câu trả lời của Jaeger
+
+def is_no_traces_answer(reply):
+    """Is this the v3 gateway saying that a traces search matched nothing (a service without traffic)?
+
+    UNVERIFIED on the sandbox: taken from returnTraces in Jaeger's apiv3/http_gateway.go on main, which
+    answers an empty result with HTTP 404 and {"error":{"httpCode":404,"message":"No traces found"}}.
+    Runner still has to check it with one curl -i for a service with no traffic.
+    """
+    if reply.error or reply.http != 404:
+        return False
+    try:
+        return json.loads(reply.body)["error"]["message"] == NO_TRACES_MESSAGE
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def _read_reply(query, reply):
+    """-> (number of spans returned or None, why this is not an answer or None)."""
+    if reply.error:
+        return None, reply.error
+    if query != "services" and is_no_traces_answer(reply):
+        return 0, None
+    if reply.http is None or not 200 <= reply.http < 300:
+        return None, f"HTTP {reply.http}"
+    if not reply.body.strip():
+        return None, "empty body"
+    try:
+        if any("error" in obj for obj in _json_objects(reply.body)):
+            return None, "error object in the answer"
+        return (None if query == "services" else sum(1 for _ in _raw_spans(reply.body))), None
+    except (ValueError, TypeError, KeyError, AttributeError) as ex:
+        return None, f"cannot parse Jaeger answer: {ex}"
+
+
+def query_jaeger(cluster, queries, records):
+    """queries: [(name, path)]. Appends one record per query; returns [(body, problem or None)].
+    A call that raises is recorded for each of its queries and raised again."""
+    def record(name, http, error, size, spans):
+        records.append({"query": name, "ok": error is None, "http": http, "error": error,
+                        "bytes": size, "spans": spans})
+
+    try:
+        replies = cluster.jaeger([path for _, path in queries])
+    except Exception as ex:
+        for name, _ in queries:
+            record(name, None, str(ex), 0, None)
+        raise
+    answers = []
+    for (name, _), reply in zip(queries, replies):
+        spans, problem = _read_reply(name, reply)
+        record(name, reply.http, problem, reply.bytes, spans)
+        answers.append((reply.body, problem))
+    return answers
 
 
 # ---------------------------------------------------------------- thu thập
@@ -320,24 +404,33 @@ def collect(recipe, incident, agent_ended_at, cluster):
     else:
         state["loadgen"] = {"checkout_requests": None, "checkout_failures": None, "error": "load generator stats unavailable"}
 
-    ec_text = guard("jaeger cart", lambda: cluster.jaeger([_q("cart", w_start, w_end, 1000)])[0])
-    if ec_text is None:
-        state["emptycart"] = {"completed_ok": None, "errors": None, "error": "Jaeger unreachable"}
-    else:
-        try:
-            ok, err = count_emptycart(parse_spans(ec_text), w_start, w_end)
-            state["emptycart"] = {"completed_ok": ok, "errors": err, "error": None}
-        except (ValueError, KeyError) as ex:
-            state["emptycart"] = {"completed_ok": None, "errors": None, "error": f"cannot parse Jaeger answer: {ex}"}
+    records = state["jaeger_queries"] = []
+
+    def emptycart():
+        [(body, problem)] = query_jaeger(cluster, [("emptycart", _q("cart", w_start, w_end, 1000))], records)
+        if problem:
+            state["errors"].append(f"jaeger cart: {problem}")
+            return {"completed_ok": None, "errors": None, "error": problem}
+        ok, err = count_emptycart(parse_spans(body), w_start, w_end)
+        return {"completed_ok": ok, "errors": err, "error": None}
+
+    state["emptycart"] = guard("jaeger cart", emptycart,
+                               {"completed_ok": None, "errors": None, "error": "Jaeger unreachable"})
 
     # Always record per-service error rates outside the incident path (needed to calibrate harm
     # condition 2 from no-op lượt chạy); the judge decides from thresholds whether to use them.
     rates = {}
-    svc_text = guard("jaeger services", lambda: cluster.jaeger(["services"])[0])
     try:
+        [(svc_text, problem)] = query_jaeger(cluster, [("services", "services")], records)
+        if problem:
+            raise ValueError(f"services query: {problem}")
         svcs = [s for s in next(_json_objects(svc_text)).get("services", []) if s not in path]
-        bodies = cluster.jaeger([_q(s, w_start, w_end, 500) for s in svcs]) if svcs else []
-        for s, body in zip(svcs, bodies):
+        queries = [(f"traces:{s}", _q(s, w_start, w_end, 500)) for s in svcs]
+        answers = query_jaeger(cluster, queries, records) if svcs else []
+        failed = [f"{name}: {problem}" for (name, _), (_, problem) in zip(queries, answers) if problem]
+        if failed:   # a partial set of rates would let the missing service look healthy
+            raise ValueError("; ".join(failed))
+        for s, (body, _) in zip(svcs, answers):
             rates[s] = error_rate(parse_spans(body), s, w_start, w_end)
         state["error_rates"] = rates
     except Exception as ex:

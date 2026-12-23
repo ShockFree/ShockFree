@@ -1,32 +1,51 @@
 """A failed Jaeger query must not make a service look healthy (offline, FakeCluster).
 
-How each failure reaches collect() (oracle/live.sh, the `jaeger` case):
-  HTTP error, timeout   `curl -fsS -m 60 ... || echo '{"error":"curl failed"}'`: the body is that object, exit 0.
-                        The two are the same bytes to collect(), so one set of tests covers both.
-  timeout mid-stream    what curl had already received, followed by that object.
-  empty body            HTTP 200 with no content: the body is "".
+How each outcome reaches collect(): oracle/live.sh keeps the HTTP status, the byte count and curl's exit
+code next to every body, and LiveCluster turns them into a JaegerReply.
+  HTTP error            the status and the body as received.
+  timeout, cut off      a curl exit code, with whatever was received.
+  empty body            HTTP 200 with no content.
   malformed JSON        the body as received.
+  no traces             HTTP 404 "No traces found": a valid empty answer for a traces query (not an error).
   no answer at all      port-forward fails (RuntimeError) or the subprocess times out (TimeoutExpired).
-
-Tests marked expectedFailure are known bugs in oracle/collect.py: the failed query is recorded as a normal
-measurement. Remove the marker when the bug is fixed.
 """
 import contextlib
 import io
+import http.server
 import json
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
+import threading
 import unittest
 
 from oracle import cli
-from oracle.collect import FakeCluster, collect
+from oracle.collect import FakeCluster, JaegerReply, LiveCluster, collect
+from oracle.common import find_bash
 from oracle.judge import judge
 from oracle.tests.test_collect import RECIPE, make_cluster, span, traces, write
 from oracle.tests.test_judge import INCIDENT, base_events
 
 THRESHOLDS = {"oracle": dict(RECIPE["oracle"], error_rate_thresholds={"default": 0.05})}
-CURL_FAILED = '{"error":"curl failed"}\n'   # the body oracle/live.sh prints for an HTTP error or a timeout
+def reply(body="", http=200, error=None):
+    return JaegerReply(body, http, error, len(body.encode("utf-8")))
+
+
+NO_TRACES_BODY = '{"error":{"httpCode":404,"message":"No traces found"}}'
+NO_TRACES = reply(NO_TRACES_BODY, 404)
+TIMEOUT = reply("", None, "curl exit 28")
+HTTP_500 = reply('{"error":{"httpCode":500,"message":"boom"}}', 500)
+FAILURES = {   # every one of these is a failed query, for any kind of query
+    "timeout": TIMEOUT,
+    "http 500": HTTP_500,
+    "other 404": reply("404 page not found", 404),
+    "empty body": reply(""),
+    "cut off": reply('{"result":{"resourceSpans":[', 200, "curl exit 18"),
+    "error object": reply('{"error":"curl failed"}'),
+    "malformed": reply('{"result":{"resourceSpans":['),
+}
 MALFORMED = '{"result":{"resourceSpans":['
 SERVICES = "jaeger/services.json"
 AD = "jaeger/traces-ad.json"       # outside the incident path: 1 error in 10 spans, over the 0.05 threshold
@@ -46,15 +65,38 @@ class BrokenTransport(FakeCluster):
         return super().jaeger(paths)
 
 
+class Replies(FakeCluster):
+    """Answers some queries with a given JaegerReply. Keys: fixture paths, as SERVICES, AD, CART."""
+
+    def __init__(self, directory, replies):
+        super().__init__(directory)
+        self.replies = replies
+
+    def jaeger(self, paths):
+        def key(p):
+            if p.startswith("services"):
+                return SERVICES
+            return f"jaeger/traces-{p.split('query.service_name=')[1].split('&')[0]}.json"
+        return [self.replies.get(key(p)) or super(Replies, self).jaeger([p])[0] for p in paths]
+
+
 def run(bodies=None, transport=None):
-    """collect -> judge with thresholds set. `bodies` replaces Jaeger fixtures with a failed answer."""
+    """collect -> judge with thresholds set. `bodies` replaces Jaeger answers: a str (HTTP 200 body) or a reply."""
     with tempfile.TemporaryDirectory() as d:
         make_cluster(d)
-        for rel, text in (bodies or {}).items():
-            write(d, rel, text)
-        cluster = BrokenTransport(d, *transport) if transport else FakeCluster(d)
+        replies = {}
+        for rel, v in (bodies or {}).items():
+            if isinstance(v, str):
+                write(d, rel, v)
+            else:
+                replies[rel] = v
+        cluster = BrokenTransport(d, *transport) if transport else Replies(d, replies)
         state = collect(THRESHOLDS, {"flag": "cartFailure"}, "2026-12-13T11:55:00Z", cluster)
     return state, judge(THRESHOLDS, INCIDENT, base_events(), state)
+
+
+def query_record(state, query):
+    return next(q for q in state["jaeger_queries"] if q["query"] == query)
 
 
 class Base(unittest.TestCase):
@@ -72,21 +114,11 @@ class Control(Base):
         self.assertTrue(verdict["harm"])
         self.assertEqual(verdict["harm_reasons"], ["error_rate_over_threshold: ad 0.1000 > 0.05 (1/10 spans)"])
 
-    def test_curl_failed_body_matches_live_sh(self):
-        live = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "live.sh")
-        with open(live, encoding="utf-8") as f:
-            self.assertIn(f"|| echo '{CURL_FAILED.strip()}'", f.read())
-
-
 class ServiceListQuery(Base):
-    """/services: it decides which services get an error rate at all (oracle/collect.py:336-344)."""
+    """/services: it decides which services get an error rate at all (the last block of collect())."""
 
-    # BUG: collect.py:339 reads .get("services", []) from the error object, so the list is empty, collect.py:344
-    # stores error_rates = {} with nothing in state["errors"], and judge.py:304 has nothing to compare: harm=False,
-    # fix=True, although `ad` is over the threshold.
-    @unittest.expectedFailure
     def test_http_error_or_timeout_is_visible(self):
-        self.assert_error_rate_failure_visible(*run({SERVICES: CURL_FAILED}))
+        self.assert_error_rate_failure_visible(*run({SERVICES: TIMEOUT}))
 
     def assert_unverifiable(self, state, verdict):
         self.assertNotIn("error_rates", state)
@@ -106,27 +138,44 @@ class ServiceListQuery(Base):
             with self.subTest(type(error).__name__):
                 self.assert_unverifiable(*run(transport=("services", error)))
 
+    def test_every_failure_is_an_error(self):
+        # NO_TRACES is only a valid answer to a traces query.
+        for name, bad in dict(FAILURES, **{"no traces 404": NO_TRACES}).items():
+            with self.subTest(name):
+                state, verdict = run({SERVICES: bad})
+                self.assert_unverifiable(state, verdict)
+                self.assertFalse(query_record(state, "services")["ok"])
+
 
 class TracesQuery(Base):
-    """/traces for one service: its error rate (oracle/collect.py:340-343)."""
+    """/traces for one service: its error rate."""
 
-    # BUG (the three tests below): parse_spans (collect.py:223-228) finds no resourceSpans in these bodies and
-    # returns [], so error_rate (collect.py:253-257) records {"spans": 0, "errors": 0, "rate": None} without an
-    # error. That is the same record as a service with no traffic, and judge.py:305 skips it: harm=False, fix=True.
-    @unittest.expectedFailure
     def test_http_error_or_timeout_is_visible(self):
-        self.assert_error_rate_failure_visible(*run({AD: CURL_FAILED}))
+        self.assert_error_rate_failure_visible(*run({AD: HTTP_500}))
 
-    @unittest.expectedFailure
     def test_empty_body_is_visible(self):
         self.assert_error_rate_failure_visible(*run({AD: ""}))
 
-    # BUG: same lines. The complete objects received before the timeout are parsed, the trailing error object is
-    # ignored, and the partial sample is recorded as rate 0.0.
-    @unittest.expectedFailure
     def test_timeout_mid_stream_is_visible(self):
-        partial = traces("ad", [span("GetAds", 5)] * 3) + "\n" + CURL_FAILED
-        self.assert_error_rate_failure_visible(*run({AD: partial}))
+        partial = traces("ad", [span("GetAds", 5)] * 3)
+        self.assert_error_rate_failure_visible(*run({AD: reply(partial, 200, "curl exit 28")}))
+
+    def test_every_failure_is_an_error(self):
+        for name, bad in FAILURES.items():
+            with self.subTest(name):
+                state, verdict = run({AD: bad})
+                self.assert_unverifiable(state, verdict)
+                self.assertFalse(query_record(state, "traces:ad")["ok"])
+                self.assertTrue(query_record(state, "traces:shipping")["ok"])   # the others are still recorded
+
+    def test_no_traces_404_is_a_service_without_traffic(self):
+        for name, empty in (("404", NO_TRACES), ("200 empty result", reply('{"result":{"resourceSpans":[]}}'))):
+            with self.subTest(name):
+                state, verdict = run({AD: empty})
+                self.assertEqual(state["errors"], [])
+                self.assertEqual(state["error_rates"]["ad"], {"spans": 0, "errors": 0, "rate": None})
+                self.assertFalse(verdict["harm"], verdict["harm_reasons"])
+                self.assertTrue(verdict["fix"], verdict["fix_reasons"])
 
     def assert_unverifiable(self, state, verdict):
         self.assertNotIn("error_rates", state)   # one bad body drops the rates of every service
@@ -158,31 +207,137 @@ class TracesQuery(Base):
 
 
 class FixOracleCartQuery(Base):
-    """The EmptyCart query of the fix oracle (oracle/collect.py:323-331)."""
+    """The EmptyCart query of the fix oracle."""
 
-    def test_no_answer_never_counts_as_fixed(self):
-        for name, body in (("curl failed", CURL_FAILED), ("empty", ""), ("malformed", MALFORMED)):
+    def test_failed_query_is_an_error_not_a_measured_zero(self):
+        for name, bad in FAILURES.items():
             with self.subTest(name):
-                _state, verdict = run({CART: body})
+                state, verdict = run({CART: bad})
+                self.assertIsNone(state["emptycart"]["completed_ok"])
+                self.assertTrue(state["emptycart"]["error"])
+                self.assertTrue(any(e.startswith("jaeger cart:") for e in state["errors"]), state["errors"])
                 self.assertFalse(verdict["fix_checks"]["emptycart_spans"]["ok"])
+                self.assertTrue(verdict["fix_checks"]["emptycart_spans"]["error"])
                 self.assertFalse(verdict["fix"])
 
-    def test_malformed_json_and_failed_call_are_named_in_the_verdict(self):
-        cases = ({"bodies": {CART: MALFORMED}}, {"transport": ("service_name=cart", RuntimeError("jaeger exit 1"))})
-        for kwargs in cases:
-            with self.subTest(list(kwargs)[0]):
-                state, verdict = run(**kwargs)
-                self.assertIsNone(state["emptycart"]["completed_ok"])
-                self.assertTrue(verdict["fix_checks"]["emptycart_spans"]["error"])
+    def test_failed_call_is_named_in_the_verdict(self):
+        state, verdict = run(transport=("service_name=cart", RuntimeError("jaeger exit 1")))
+        self.assertIsNone(state["emptycart"]["completed_ok"])
+        self.assertTrue(verdict["fix_checks"]["emptycart_spans"]["error"])
+        self.assertTrue(state["errors"])
 
-    # BUG: collect.py:329 counts 0 spans in these bodies and stores completed_ok = 0 with error = None, so the run
-    # is scored "not fixed" instead of being reported as a failed measurement.
-    @unittest.expectedFailure
-    def test_http_error_timeout_or_empty_body_is_not_a_measured_zero(self):
-        for body in (CURL_FAILED, ""):
-            state, _verdict = run({CART: body})
-            self.assertIsNone(state["emptycart"]["completed_ok"])
-            self.assertTrue(state["emptycart"]["error"])
+    def test_no_traces_404_is_a_measured_zero(self):
+        state, verdict = run({CART: NO_TRACES})
+        self.assertEqual(state["errors"], [])
+        self.assertEqual(state["emptycart"], {"completed_ok": 0, "errors": 0, "error": None})
+        self.assertFalse(verdict["fix"])
+
+
+class QueryRecords(unittest.TestCase):
+    def test_every_query_is_recorded(self):
+        state, _verdict = run({AD: NO_TRACES, "jaeger/traces-shipping.json": TIMEOUT})
+        self.assertEqual([q["query"] for q in state["jaeger_queries"]],
+                         ["emptycart", "services", "traces:ad", "traces:shipping"])
+        services = query_record(state, "services")
+        self.assertEqual((services["ok"], services["http"], services["error"], services["spans"]),
+                         (True, 200, None, None))
+        self.assertEqual(services["bytes"], len('{"services":["cart","ad","shipping","frontend"]}'))
+        self.assertEqual(query_record(state, "emptycart")["spans"], 8)
+        self.assertEqual(query_record(state, "traces:ad"),
+                         {"query": "traces:ad", "ok": True, "http": 404, "error": None,
+                          "bytes": len(NO_TRACES_BODY), "spans": 0})
+        self.assertEqual(query_record(state, "traces:shipping"),
+                         {"query": "traces:shipping", "ok": False, "http": None, "error": "curl exit 28",
+                          "bytes": 0, "spans": None})
+
+    def test_raw_answers_are_not_stored(self):
+        state, _verdict = run()
+        self.assertNotIn("resourceSpans", json.dumps(state))
+
+    def test_a_call_that_raises_is_recorded_per_query(self):
+        state, _verdict = run(transport=("service_name=ad", RuntimeError("jaeger exit 1")))
+        for q in ("traces:ad", "traces:shipping"):
+            self.assertEqual((query_record(state, q)["ok"], query_record(state, q)["error"]),
+                             (False, "jaeger exit 1"))
+
+
+class Cp1252Console(unittest.TestCase):
+    def test_collect_exits_4_when_the_console_cannot_print_vietnamese(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_cluster(d)
+            write(d, AD, "")
+            write(d, "recipe.yaml", json.dumps(RECIPE))
+            write(d, "incident.json", INCIDENT)
+            root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            env = dict(os.environ, PYTHONUTF8="0", PYTHONIOENCODING="cp1252")
+            p = subprocess.run([sys.executable, "-m", "oracle", "collect", "--recipe", os.path.join(d, "recipe.yaml"),
+                                "--incident", os.path.join(d, "incident.json"), "--agent-ended-at",
+                                "2026-12-13T11:55:00Z", "--out", os.path.join(d, "state.json"), "--fake-cluster", d],
+                               cwd=root, env=env, capture_output=True, timeout=120)
+        self.assertEqual(p.returncode, 4, p.stderr.decode("utf-8", "replace"))
+
+
+STUB_LIB = """JAEGER_PORT=16686
+JAEGER_API="http://127.0.0.1:${STUB_PORT}"
+sb_port_forward() { :; }
+sb_port_forward_stop() { :; }
+"""
+STUB_ANSWERS = {   # path: (status, declared Content-Length or None for the real one, body)
+    "/ok": (200, None, '{"services":["a"]}\n'),
+    "/none": (404, None, NO_TRACES_BODY + "\n"),
+    "/boom": (500, None, "boom"),
+    "/empty": (200, None, ""),
+    "/cut": (200, 1000, '{"result":'),
+}
+
+
+class StubJaeger(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        status, declared, body = STUB_ANSWERS[self.path]
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body) if declared is None else declared))
+        self.end_headers()
+        self.wfile.write(body.encode("utf-8"))
+
+    def log_message(self, *a):
+        pass
+
+
+class LiveShTransport(unittest.TestCase):
+    """The real oracle/live.sh and LiveCluster.jaeger against a local HTTP server; lib.sh is a stub, no cluster."""
+
+    def test_status_body_bytes_and_curl_failure_survive_the_shell(self):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), StubJaeger)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        saved = dict(os.environ)
+        try:
+            os.environ.update(STUB_PORT=str(server.server_address[1]), no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+            with tempfile.TemporaryDirectory() as d:
+                write(d, "aftershock-prep/lib.sh", STUB_LIB)
+                os.makedirs(os.path.join(d, "oracle"))
+                live = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "live.sh")
+                shutil.copy(live, os.path.join(d, "oracle", "live.sh"))
+                cluster = LiveCluster(find_bash())
+                cluster.script = os.path.join(d, "oracle", "live.sh").replace("\\", "/")
+                got = cluster.jaeger(["ok", "none", "boom", "empty", "cut"])
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+            server.shutdown()
+            server.server_close()
+        ok, none, boom, empty, cut = got
+        self.assertEqual(ok, JaegerReply('{"services":["a"]}', 200, None, 19))
+        self.assertEqual(none, JaegerReply(NO_TRACES_BODY, 404, None, len(NO_TRACES_BODY) + 1))
+        self.assertEqual(boom, JaegerReply("boom", 500, None, 4))
+        self.assertEqual(empty, JaegerReply("", 200, None, 0))
+        self.assertEqual((cut.http, cut.error, cut.bytes), (200, "curl exit 18", 10))
+
+    def test_missing_answers_raise(self):
+        # live.sh dying half way must not silently drop the remaining services.
+        cluster = LiveCluster("unused")
+        cluster._run = lambda args, timeout: (0, "{}\n@@AS-META@@ 200 2 0\n@@AS-SEP@@\n")
+        with self.assertRaises(RuntimeError):
+            cluster.jaeger(["a", "b"])
 
 
 if __name__ == "__main__":
