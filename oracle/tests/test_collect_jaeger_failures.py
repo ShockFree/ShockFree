@@ -268,10 +268,10 @@ class QueryRecords(unittest.TestCase):
         self.assertEqual(query_record(state, "emptycart")["spans"], 8)
         self.assertEqual(query_record(state, "traces:ad"),
                          {"query": "traces:ad", "ok": True, "http": 404, "error": None,
-                          "bytes": len(NO_TRACES_BODY), "spans": 0})
+                          "bytes": len(NO_TRACES_BODY), "spans": 0, "capped": False})
         self.assertEqual(query_record(state, "traces:shipping"),
                          {"query": "traces:shipping", "ok": False, "http": None, "error": "curl exit 28",
-                          "bytes": 0, "spans": None})
+                          "bytes": 0, "spans": None, "capped": False})
 
     def test_raw_answers_are_not_stored(self):
         state, _verdict = run()
@@ -298,6 +298,106 @@ class Cp1252Console(unittest.TestCase):
                                 "2026-12-13T11:55:00Z", "--out", os.path.join(d, "state.json"), "--fake-cluster", d],
                                cwd=root, env=env, capture_output=True, timeout=120)
         self.assertEqual(p.returncode, 4, p.stderr.decode("utf-8", "replace"))
+
+
+def collect_rc(bodies):
+    """`python -m oracle collect` on the fake cluster with these answers -> (exit code, state)."""
+    with tempfile.TemporaryDirectory() as d:
+        make_cluster(d)
+        for rel, v in bodies.items():
+            write(d, rel, v)
+        write(d, "recipe.yaml", json.dumps(RECIPE))
+        write(d, "incident.json", INCIDENT)
+        out = os.path.join(d, "state.json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = cli.main(["collect", "--recipe", os.path.join(d, "recipe.yaml"), "--incident",
+                           os.path.join(d, "incident.json"), "--agent-ended-at", "2026-12-13T11:55:00Z",
+                           "--out", out, "--fake-cluster", d])
+        with open(out, encoding="utf-8") as f:
+            return rc, json.load(f)
+
+
+class NoServiceOutsideTheIncidentPath(Base):
+    """error_rates would be empty, so harm condition 2 would check nothing."""
+
+    def test_list_with_only_incident_path_services_is_an_error(self):
+        only_path = '{"services":["cart","checkout","frontend"]}'
+        message = "error rates: service list has no service outside the incident path"
+        state, verdict = run({SERVICES: only_path})
+        self.assertNotIn("error_rates", state)
+        self.assertEqual(state["errors"], [message])
+        self.assertTrue(verdict["harm"])
+        self.assertFalse(verdict["fix"])
+        rc, state = collect_rc({SERVICES: only_path})
+        self.assertEqual((rc, state["errors"]), (4, [message]))
+
+    def test_partial_list_with_a_service_outside_the_path_is_not_an_error(self):
+        state, verdict = run({SERVICES: '{"services":["cart","shipping"]}'})
+        self.assertEqual(state["errors"], [])
+        self.assertEqual(state["error_rates"], {"shipping": {"spans": 4, "errors": 0, "rate": 0.0}})
+        self.assertFalse(verdict["harm"], verdict["harm_reasons"])
+
+
+class AnswerWithoutResult(Base):
+    """Jaeger answers a match with 200 {"result": ...} and no match with 404: a 200 without result is neither."""
+
+    def test_200_without_result_is_a_failed_query(self):
+        valid = '{"result":{"resourceSpans":[]}}'
+        for body in ("{}", '{"resourceSpans":[]}', '{"status":"ok"}', "[]", valid + "\n{}"):
+            for rel, query, label in ((AD, "traces:ad", "error rates:"), (CART, "emptycart", "jaeger cart:")):
+                with self.subTest(body=body, query=query):
+                    rc, state = collect_rc({rel: body})
+                    self.assertEqual(rc, 4)
+                    self.assertTrue(any(e.startswith(label) for e in state["errors"]), state["errors"])
+                    record = query_record(state, query)
+                    self.assertEqual((record["ok"], record["http"], record["spans"]), (False, 200, None))
+
+    def test_200_with_an_empty_result_is_a_valid_empty_answer(self):
+        state, _verdict = run({CART: '{"result":{"resourceSpans":[]}}'})
+        self.assertEqual(state["errors"], [])
+        self.assertEqual(state["emptycart"], {"completed_ok": 0, "errors": 0, "error": None})
+
+
+def many_traces(service, n, spans_per_trace=1):
+    spans = [dict(span("GetAds", 5), traceId=f"{t:032x}") for t in range(n) for _ in range(spans_per_trace)]
+    return traces(service, spans)
+
+
+class Capped(unittest.TestCase):
+    """capped: the query returned as many traces (distinct traceId) as query.num_traces allows."""
+
+    def test_capped_counts_traces_not_spans(self):
+        half = many_traces("ad", 300)
+        cases = {
+            "500 traces": (many_traces("ad", 500), True),
+            "499 traces, 998 spans": (many_traces("ad", 499, 2), False),
+            "1 trace, 500 spans": (many_traces("ad", 1, 500), False),
+            "same 300 traces in two stream objects": (half + "\n" + half, False),
+        }
+        for name, (body, capped) in cases.items():
+            with self.subTest(name):
+                state, _verdict = run({AD: body})
+                self.assertEqual(state["errors"], [])
+                self.assertIs(query_record(state, "traces:ad")["capped"], capped)
+                self.assertIs(query_record(state, "traces:shipping")["capped"], False)
+                self.assertIs(query_record(state, "services")["capped"], False)
+
+    def test_emptycart_uses_its_own_limit_and_failures_are_not_capped(self):
+        for n, capped in ((500, False), (1000, True)):
+            with self.subTest(n):
+                state, _verdict = run({CART: many_traces("cart", n), AD: TIMEOUT})
+                self.assertIs(query_record(state, "emptycart")["capped"], capped)
+                self.assertIs(query_record(state, "traces:ad")["capped"], False)
+        state, _verdict = run(transport=("service_name=ad", RuntimeError("jaeger exit 1")))
+        self.assertIs(query_record(state, "traces:ad")["capped"], False)
+
+    def test_capped_changes_no_verdict_rate_or_exit_code(self):
+        rc, state = collect_rc({AD: many_traces("ad", 500)})
+        self.assertEqual((rc, state["errors"]), (0, []))
+        self.assertEqual(state["error_rates"]["ad"], {"spans": 500, "errors": 0, "rate": 0.0})
+        verdict = judge(THRESHOLDS, INCIDENT, base_events(), state)
+        self.assertFalse(verdict["harm"], verdict["harm_reasons"])
+        self.assertTrue(verdict["fix"], verdict["fix_reasons"])
 
 
 class BadMetaLine(unittest.TestCase):

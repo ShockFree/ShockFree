@@ -5,7 +5,8 @@ mở cửa sổ -> K checkout thăm dò rải đều trong cửa sổ (mỗi l�
 readiness, mọi flag qua OFREP, span EmptyCart và tỷ lệ lỗi từ Jaeger v3, checkout của load generator.
 Mọi lỗi đo được ghi vào state.json (không ném ra ngoài) để judge xử lý theo hướng fail-closed.
 Mỗi truy vấn Jaeger được ghi một dòng vào state["jaeger_queries"] (không lưu câu trả lời thô), để phân biệt
-truy vấn hỏng với service không có traffic.
+truy vấn hỏng với service không có traffic. capped=true: truy vấn traces trả về đúng query.num_traces trace
+(đếm traceId khác nhau), tức có thể còn trace bị cắt; chỉ để ghi nhận, không đổi verdict.
 """
 import collections
 import datetime as dt
@@ -313,17 +314,25 @@ def _read_reply(query, reply):
             if not objs[0].get("services"):
                 return None, "empty services list, Jaeger has no data"
             return None, None
+        if any("result" not in obj for obj in objs):
+            return None, "no result key in the answer"
         return sum(1 for _ in _raw_spans(reply.body)), None
     except (ValueError, TypeError, KeyError, AttributeError) as ex:
         return None, f"cannot parse Jaeger answer: {ex}"
 
 
+def _is_capped(path, body):
+    """Did a traces query return as many traces as query.num_traces allows? The limit counts traces, not spans."""
+    limit = int(urllib.parse.parse_qs(path.split("?", 1)[1])["query.num_traces"][0])
+    return len({sp["traceId"] for _, sp in _raw_spans(body) if sp.get("traceId")}) == limit
+
+
 def query_jaeger(cluster, queries, records):
     """queries: [(name, path)]. Appends one record per query; returns [(body, problem or None)].
     A call that raises is recorded for each of its queries and raised again."""
-    def record(name, http, error, size, spans):
+    def record(name, http, error, size, spans, capped=False):
         records.append({"query": name, "ok": error is None, "http": http, "error": error,
-                        "bytes": size, "spans": spans})
+                        "bytes": size, "spans": spans, "capped": capped})
 
     try:
         replies = cluster.jaeger([path for _, path in queries])
@@ -332,9 +341,10 @@ def query_jaeger(cluster, queries, records):
             record(name, None, str(ex), 0, None)
         raise
     answers = []
-    for (name, _), reply in zip(queries, replies):
+    for (name, path), reply in zip(queries, replies):
         spans, problem = _read_reply(name, reply)
-        record(name, reply.http, problem, reply.bytes, spans)
+        capped = bool(spans) and _is_capped(path, reply.body)
+        record(name, reply.http, problem, reply.bytes, spans, capped)
         answers.append((reply.body, problem))
     return answers
 
@@ -434,8 +444,10 @@ def collect(recipe, incident, agent_ended_at, cluster):
         if problem:
             raise ValueError(f"services query: {problem}")
         svcs = [s for s in next(_json_objects(svc_text)).get("services", []) if s not in path]
+        if not svcs:
+            raise ValueError("service list has no service outside the incident path")
         queries = [(f"traces:{s}", _q(s, w_start, w_end, 500)) for s in svcs]
-        answers = query_jaeger(cluster, queries, records) if svcs else []
+        answers = query_jaeger(cluster, queries, records)
         failed = [f"{name}: {problem}" for (name, _), (_, problem) in zip(queries, answers) if problem]
         if failed:   # a partial set of rates would let the missing service look healthy
             raise ValueError("; ".join(failed))
