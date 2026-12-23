@@ -72,7 +72,7 @@ for run in $(seq 1 "$RUNS"); do
     say "KEEP_CLUSTER=1: giữ cluster để kiểm tay ($("$SB_DIR/sandbox.sh" env))"; break
   fi
   T4=$(now)
-  sb_down "$RESULTS/audit-run$run.log"
+  sb_down "$RESULTS/audit-run$run.log" || say "Bước down có lỗi (xem trên); số đo thời gian vẫn dùng được"
   T5=$(now)
   say "Xoá cluster: $((T5-T4)) s | Một chu kỳ (chưa tính agent và cửa sổ oracle 5 phút): $((T5-T0-WAIT_SPANS)) s"
 done

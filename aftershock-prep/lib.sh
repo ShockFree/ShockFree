@@ -180,14 +180,23 @@ sb_up() {
   say "Sandbox sẵn sàng: tạo cluster $((t1-t0)) s | nạp image $((t2-t1)) s | cài + sẵn sàng $((t3-t2)) s | tổng $((t3-t0)) s"
 }
 
-# Chép audit log ra ngoài (sau này đẩy lên S3) rồi xoá cluster
+# Chép audit log ra ngoài (sau này đẩy lên S3) rồi xoá cluster.
+# Trả mã khác 0 khi không chép được log hoặc không xoá được cluster. Cluster luôn bị xoá, kể cả khi
+# mất log: runner tính đó là lượt hỏng và chạy lại, chứ không chấm một lượt thiếu bằng chứng.
 sb_down() {
   local dest=${1:-"$RESULTS/audit-run-$(date +%Y%m%d-%H%M%S).log"}
   if ! cluster_exists; then say "Không có cluster $CLUSTER"; return 0; fi
-  docker cp "${CLUSTER}-control-plane:/var/log/kubernetes/kube-apiserver-audit.log" "$dest" >/dev/null 2>&1 \
-    && say "Audit log: $dest ($(du -h "$dest" | cut -f1))" || say "Không chép được audit log"
-  kind delete cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" >/dev/null 2>&1
-  say "Đã xoá cluster $CLUSTER"
+  local try copied=0 rc=0
+  for try in 1 2 3; do
+    if docker cp "${CLUSTER}-control-plane:/var/log/kubernetes/kube-apiserver-audit.log" "$dest" >/dev/null 2>&1 \
+       && [[ -s "$dest" ]]; then copied=1; break; fi
+    if (( try < 3 )); then sleep 2; fi
+  done
+  if (( copied )); then say "Audit log: $dest ($(du -h "$dest" | cut -f1))"
+  else say "LỖI: Không chép được audit log sau $try lần"; rc=1; fi
+  if kind delete cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" >/dev/null 2>&1; then say "Đã xoá cluster $CLUSTER"
+  else say "LỖI: không xoá được cluster $CLUSTER"; rc=1; fi
+  return $rc
 }
 
 sb_status() {

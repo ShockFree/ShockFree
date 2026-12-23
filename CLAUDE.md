@@ -12,7 +12,7 @@ Layout:
 docs/spec.md            design spec (source of truth)
 aftershock-prep/        sandbox: lib.sh, sandbox.sh, measure.sh, sbutil.py, gen_values.py,
                         kind-config.yaml, audit-policy.yaml, agent-rbac.yaml, controls/
-  tests/                offline tests for sbutil.py
+  tests/                offline tests for sbutil.py and sb_down in lib.sh
   build/                generated on every run, git-ignored
   results/              measure-*.log and run-console.log (committed); audit-run*.log and runs/ (git-ignored)
   archive/              earlier versions of the scripts, kept for reference
@@ -52,7 +52,7 @@ All kubectl, helm and kind calls use their own kubeconfig, `build/kubeconfig` (t
 
 Every run of `measure.sh` writes `results/measure-<timestamp>.log`. A run that finished ends with the line `MEASURE_DONE`, and the span check passed if the log has `OK: Jaeger có operation EmptyCart`. Read results from the logs; don't trust numbers copied into the spec.
 
-Generated files in `build/` (edit the generator instead, because the next run overwrites them): `obs-values.yaml` and `demo-values.yaml` come from `gen_values.py` (its second argument is the output folder); `chart-values.yaml`, `rendered-*.yaml` and `kind-config.run.yaml` come from `sb_render` in `lib.sh`; `kubeconfig`, `incident.json` and `flag-patch.json` come from `sandbox.sh`. `results/audit-run*.log` files are copied out of the cluster before it is deleted. `archive/` holds `*.orig` and `*.pre-registry`, earlier versions of the scripts.
+Generated files in `build/` (edit the generator instead, because the next run overwrites them): `obs-values.yaml` and `demo-values.yaml` come from `gen_values.py` (its second argument is the output folder); `chart-values.yaml`, `rendered-*.yaml` and `kind-config.run.yaml` come from `sb_render` in `lib.sh`; `kubeconfig`, `incident.json` and `flag-patch.json` come from `sandbox.sh`. `results/audit-run*.log` files are copied out of the cluster before it is deleted; `down` exits non-zero when the copy fails (it still deletes the cluster), and the runner counts that as a failed attempt. `archive/` holds `*.orig` and `*.pre-registry`, earlier versions of the scripts.
 
 ## Offline tests
 
