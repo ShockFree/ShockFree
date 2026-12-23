@@ -1,4 +1,3 @@
-"""RealBackend không cần cluster: bước quá hạn phải dừng cả cây tiến trình, và down phải có audit log."""
 import ctypes
 import json
 import os

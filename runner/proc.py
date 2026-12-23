@@ -1,13 +1,3 @@
-"""Chạy một lệnh cùng cả cây tiến trình của nó.
-
-subprocess.run(timeout=...) chỉ dừng tiến trình trực tiếp. Với một bước của sandbox đó là bash; kubectl, helm
-hay kind do bash gọi vẫn chạy tiếp. Trên Windows chúng còn giữ file log, nên lần thử sau không chuyển được
-thư mục và cả đợt dừng. Ở đây, khi quá hạn hoặc bị ngắt (Ctrl-C), mọi tiến trình con cháu đều bị dừng.
-
-Windows dùng Job Object chứ không dùng `taskkill /T`: bash của MSYS làm đứt quan hệ cha-con khi exec.
-Tiến trình được tạo ở trạng thái treo, gắn vào job rồi mới cho chạy, nên không tiến trình cháu nào kịp ra đời
-ngoài job.
-"""
 import os
 import signal
 import subprocess
@@ -18,7 +8,6 @@ CREATE_SUSPENDED = 0x4
 
 
 def run_tree(argv, cwd, stdout, timeout):
-    """Trả mã thoát. Ném subprocess.TimeoutExpired khi quá hạn, OSError khi không chạy được lệnh."""
     p = subprocess.Popen(argv, cwd=cwd, stdout=stdout, stderr=subprocess.STDOUT, start_new_session=os.name != "nt",
                          creationflags=CREATE_SUSPENDED if os.name == "nt" else 0)
     try:
@@ -53,7 +42,6 @@ class _PosixGroup:
 
 
 class _WindowsJob:
-    """Tiến trình con cháu tự động thuộc cùng job. Lệnh kết thúc bình thường thì job không dừng tiến trình nào."""
 
     def __init__(self, p):
         import ctypes
