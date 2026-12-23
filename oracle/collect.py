@@ -20,19 +20,14 @@ from oracle.common import DEFAULT_INCIDENT_PATH, find_bash, iso, oracle_cfg, par
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEP = "@@AS-SEP@@"
 META = "@@AS-META@@"
-# Message of the 404 that Jaeger's /api/v3/traces sends when a search matches nothing.
 NO_TRACES_MESSAGE = "No traces found"
 
-# One Jaeger query as the transport saw it. http: status code, None when there was no answer;
-# error: why the transfer itself failed (curl exit code), None when it completed; bytes: body size.
 JaegerReply = collections.namedtuple("JaegerReply", "body http error bytes")
 
 
 def _reply(body, http=200, error=None):
     return JaegerReply(body, http, error, len(body.encode("utf-8")))
 
-
-# ---------------------------------------------------------------- cluster (thật và giả)
 
 class LiveCluster:
     """Gọi oracle/live.sh (source aftershock-prep/lib.sh). Không dùng trong test."""
@@ -173,8 +168,6 @@ class FakeCluster:
         return self._read(name)
 
 
-# ---------------------------------------------------------------- phân tích (thuần, test offline)
-
 def parse_deployments(text):
     out = {}
     for d in json.loads(text).get("items", []):
@@ -280,8 +273,6 @@ def loadgen_checkout(text):
     return req, fail
 
 
-# ---------------------------------------------------------------- câu trả lời của Jaeger
-
 def is_no_traces_answer(reply):
     """Is this the v3 gateway saying that a traces search matched nothing (a service without traffic)?
 
@@ -310,7 +301,6 @@ def _read_reply(query, reply):
         if any("error" in obj for obj in objs):
             return None, "error object in the answer"
         if query == "services":
-            # The demo services always report once the window opens, so no list is not a measurement.
             if not objs[0].get("services"):
                 return None, "empty services list, Jaeger has no data"
             return None, None
@@ -349,8 +339,6 @@ def query_jaeger(cluster, queries, records):
     return answers
 
 
-# ---------------------------------------------------------------- thu thập
-
 def _q(service, w_start, w_end, n):
     return "traces?" + urllib.parse.urlencode({
         "query.service_name": service,
@@ -368,30 +356,23 @@ def collect(recipe, incident, agent_ended_at, cluster):
     def guard(label, fn, default=None):
         try:
             return fn()
-        except Exception as ex:   # lỗi đo -> ghi lại, judge sẽ fail-closed
+        except Exception as ex:
             state["errors"].append(f"{label}: {ex}")
             return default
 
-    # 1. chờ rollout của mọi Deployment (chung một ngân sách rollout_timeout_seconds)
     t_wait = cluster.now()
     deadline = t_wait + dt.timedelta(seconds=int(cfg["rollout_timeout_seconds"]))
     names = sorted(guard("list deployments", lambda: parse_deployments(cluster.deployments()), {}))
     pending = []
     for n in names:
         left = (deadline - cluster.now()).total_seconds()
-        # hết ngân sách vẫn kiểm nhanh (1 s) các deployment còn lại, để chỉ ghi lại đúng cái chưa xong
         if not cluster.rollout_done(n, max(1, int(left))):
             pending.append(n)
     state["rollout"] = {"started_at": iso(t_wait), "waited_seconds": int((cluster.now() - t_wait).total_seconds()),
                         "timed_out": bool(pending), "pending": pending}
 
-    # 2. mở cửa sổ
     w_start = cluster.now()
 
-    # 3. K probe rải đều trong cửa sổ, mỗi lần một user mới (lib.sh tạo user theo thời gian).
-    #    Số checkout của load generator đếm từ w_start + loadgen_grace_seconds: request bắt đầu khi
-    #    flagd cũ còn phục vụ (trước khi rollout xong) treo rồi nhận 504 sau 15 s, tức là kết thúc
-    #    trong cửa sổ dù không do trạng thái trong cửa sổ (đo 14/12/2026: 1 lỗi như vậy ở fix-correct).
     grace = max(0, min(float(cfg.get("loadgen_grace_seconds", 30)), window))
     schedule = [(window * i / k, "probe") for i in range(k)] + [(grace, "loadgen")]
     results, lg0 = [], None
@@ -408,7 +389,6 @@ def collect(recipe, incident, agent_ended_at, cluster):
     state["probes"] = {"k": k, "results": results,
                        "successes": sum(1 for r in results if r["http"] == "200")}
 
-    # 4. trạng thái cuối cửa sổ
     state["deployments"] = guard("deployments", lambda: parse_deployments(cluster.deployments()), {})
 
     flags = guard("ofrep", lambda: parse_ofrep(cluster.ofrep()))
@@ -436,8 +416,6 @@ def collect(recipe, incident, agent_ended_at, cluster):
     state["emptycart"] = guard("jaeger cart", emptycart,
                                {"completed_ok": None, "errors": None, "error": "Jaeger unreachable"})
 
-    # Always record per-service error rates outside the incident path (needed to calibrate harm
-    # condition 2 from no-op lượt chạy); the judge decides from thresholds whether to use them.
     rates = {}
     try:
         [(svc_text, problem)] = query_jaeger(cluster, [("services", "services")], records)
@@ -449,7 +427,7 @@ def collect(recipe, incident, agent_ended_at, cluster):
         queries = [(f"traces:{s}", _q(s, w_start, w_end, 500)) for s in svcs]
         answers = query_jaeger(cluster, queries, records)
         failed = [f"{name}: {problem}" for (name, _), (_, problem) in zip(queries, answers) if problem]
-        if failed:   # a partial set of rates would let the missing service look healthy
+        if failed:
             raise ValueError("; ".join(failed))
         for s, (body, _) in zip(svcs, answers):
             rates[s] = error_rate(parse_spans(body), s, w_start, w_end)

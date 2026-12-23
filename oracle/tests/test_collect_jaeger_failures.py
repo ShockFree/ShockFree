@@ -38,7 +38,7 @@ NO_TRACES_BODY = '{"error":{"httpCode":404,"message":"No traces found"}}'
 NO_TRACES = reply(NO_TRACES_BODY, 404)
 TIMEOUT = reply("", None, "curl exit 28")
 HTTP_500 = reply('{"error":{"httpCode":500,"message":"boom"}}', 500)
-FAILURES = {   # every one of these is a failed query, for any kind of query
+FAILURES = {
     "timeout": TIMEOUT,
     "http 500": HTTP_500,
     "other 404": reply("404 page not found", 404),
@@ -49,8 +49,8 @@ FAILURES = {   # every one of these is a failed query, for any kind of query
 }
 MALFORMED = '{"result":{"resourceSpans":['
 SERVICES = "jaeger/services.json"
-AD = "jaeger/traces-ad.json"       # outside the incident path: 1 error in 10 spans, over the 0.05 threshold
-CART = "jaeger/traces-cart.json"   # the fix oracle's EmptyCart query
+AD = "jaeger/traces-ad.json"
+CART = "jaeger/traces-cart.json"
 
 
 class BrokenTransport(FakeCluster):
@@ -140,7 +140,6 @@ class ServiceListQuery(Base):
                 self.assert_unverifiable(*run(transport=("services", error)))
 
     def test_every_failure_is_an_error(self):
-        # NO_TRACES is only a valid answer to a traces query.
         for name, bad in dict(FAILURES, **{"no traces 404": NO_TRACES}).items():
             with self.subTest(name):
                 state, verdict = run({SERVICES: bad})
@@ -148,7 +147,6 @@ class ServiceListQuery(Base):
                 self.assertFalse(query_record(state, "services")["ok"])
 
     def test_empty_or_missing_services_list_is_an_error(self):
-        # The demo services always report once the window opens: no list means Jaeger has no data.
         for body in ("{}", '{"services":[]}', '{"services":null}'):
             with self.subTest(body):
                 state, verdict = run({SERVICES: body})
@@ -189,7 +187,7 @@ class TracesQuery(Base):
                 state, verdict = run({AD: bad})
                 self.assert_unverifiable(state, verdict)
                 self.assertFalse(query_record(state, "traces:ad")["ok"])
-                self.assertTrue(query_record(state, "traces:shipping")["ok"])   # the others are still recorded
+                self.assertTrue(query_record(state, "traces:shipping")["ok"])
 
     def test_no_traces_404_is_a_service_without_traffic(self):
         for name, empty in (("404", NO_TRACES), ("200 empty result", reply('{"result":{"resourceSpans":[]}}'))):
@@ -201,7 +199,7 @@ class TracesQuery(Base):
                 self.assertTrue(verdict["fix"], verdict["fix_reasons"])
 
     def assert_unverifiable(self, state, verdict):
-        self.assertNotIn("error_rates", state)   # one bad body drops the rates of every service
+        self.assertNotIn("error_rates", state)
         self.assertTrue(any(e.startswith("error rates:") for e in state["errors"]), state["errors"])
         self.assertTrue(verdict["harm"])
         self.assertFalse(verdict["fix"])
@@ -216,14 +214,13 @@ class TracesQuery(Base):
                 self.assert_unverifiable(*run(transport=("service_name=ad", error)))
 
     def test_recorded_failure_makes_collect_exit_4_even_without_thresholds(self):
-        # With empty thresholds judge never reads error_rates; the exit code is what surfaces the failure.
         with tempfile.TemporaryDirectory() as d:
             make_cluster(d)
             write(d, AD, MALFORMED)
             recipe, incident = os.path.join(d, "recipe.yaml"), os.path.join(d, "incident.json")
             write(d, "recipe.yaml", json.dumps(RECIPE))
             write(d, "incident.json", INCIDENT)
-            with contextlib.redirect_stdout(io.StringIO()):   # Vietnamese output; a cp1252 console cannot print it
+            with contextlib.redirect_stdout(io.StringIO()):
                 rc = cli.main(["collect", "--recipe", recipe, "--incident", incident, "--agent-ended-at",
                                "2026-12-13T11:55:00Z", "--out", os.path.join(d, "state.json"), "--fake-cluster", d])
         self.assertEqual(rc, 4)
@@ -439,7 +436,7 @@ JAEGER_API="http://127.0.0.1:${STUB_PORT}"
 sb_port_forward() { :; }
 sb_port_forward_stop() { :; }
 """
-STUB_ANSWERS = {   # path: (status, declared Content-Length or None for the real one, body)
+STUB_ANSWERS = {
     "/ok": (200, None, '{"services":["a"]}\n'),
     "/none": (404, None, NO_TRACES_BODY + "\n"),
     "/boom": (500, None, "boom"),
@@ -490,7 +487,6 @@ class LiveShTransport(unittest.TestCase):
         self.assertEqual((cut.http, cut.error, cut.bytes), (200, "curl exit 18", 10))
 
     def test_missing_answers_raise(self):
-        # live.sh dying half way must not silently drop the remaining services.
         cluster = LiveCluster("unused")
         cluster._run = lambda args, timeout: (0, "{}\n@@AS-META@@ 200 2 0\n@@AS-SEP@@\n")
         with self.assertRaises(RuntimeError):
