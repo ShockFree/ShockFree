@@ -9,10 +9,8 @@ from pathlib import Path
 from .execute import cancel_if_too_many_hong, read_json, write_json
 from .report import write_report
 
-# Các phần phải giống hệt nhau ở những khóa này: cùng một lần dispatch, cùng code, công thức và lịch
-SAME = ("batch_id", "recipe", "kind", "dry_run", "seed", "n_per_branch", "branches", "order", "code")
-# Giống một đợt chạy một chỗ: lỗi judge là bug, runner crash thì đợt dừng. Không chấm quanh chúng.
-STOP = ("stopped_judge_error", "crashed")
+MUST_MATCH_ACROSS_PARTS = ("batch_id", "recipe", "kind", "dry_run", "seed", "n_per_branch", "branches", "order", "code")
+STATUSES_THAT_STOP_THE_MERGE = ("stopped_judge_error", "crashed")
 
 
 class MergeError(Exception):
@@ -34,6 +32,12 @@ def _load_parts(parts_dir):
     return parts
 
 
+def _mark_hong_without_result(run, reason):
+    run["status"] = "hong"
+    run["attempts"].append({"n": len(run["attempts"]) + 1, "started_at": run.get("started_at"),
+                            "ended_at": None, "ok": False, "reason": reason, "counted": True})
+
+
 def merge_parts(parts_dir, out):
     out = Path(out)
     if out.exists():
@@ -46,12 +50,12 @@ def merge_parts(parts_dir, out):
     planned = [(block, br) for block, order in enumerate(first["order"], 1) for br in order]
     by_slot = {}
     for d, st in parts:
-        for k in SAME:
+        for k in MUST_MATCH_ACROSS_PARTS:
             if st.get(k) != first.get(k):
                 raise MergeError(f"{d}: {k} khác các phần còn lại ({st.get(k)!r} != {first.get(k)!r})")
         if (d / "recipe.yaml").read_bytes() != recipe_bytes:
             raise MergeError(f"{d}: recipe.yaml khác các phần còn lại")
-        if st["status"] in STOP:
+        if st["status"] in STATUSES_THAT_STOP_THE_MERGE:
             raise MergeError(f"{d}: phần ở trạng thái {st['status']}: {st.get('error')}")
         slot = st["slot"]
         if slot in by_slot:
@@ -72,13 +76,10 @@ def merge_parts(parts_dir, out):
             run = {"run_id": f"b{block:02d}-{br}", "block": block, "branch": br, "status": "pending", "attempts": []}
             reason = "no_part"
         if run["status"] not in ("ok", "hong"):
-            # job bị ngắt, quá giờ, NIM không về, hoặc không để lại artifact: không có kết quả = lượt hỏng
-            run["status"] = "hong"
-            run["attempts"].append({"n": len(run["attempts"]) + 1, "started_at": run.get("started_at"),
-                                    "ended_at": None, "ok": False, "reason": reason, "counted": True})
+            _mark_hong_without_result(run, reason)
         runs.append(run)
 
-    state = {k: first.get(k) for k in SAME}
+    state = {k: first.get(k) for k in MUST_MATCH_ACROSS_PARTS}
     states = [st for _, st in parts]
     state.update(status="completed", cancel_reason=None, error=None, resumes=[], runs=runs,
                  started_at=min(st["started_at"] for st in states),

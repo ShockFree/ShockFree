@@ -8,6 +8,7 @@ from runner.recipe import REPO_ROOT, load_recipe
 
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 SECRET = "${{ secrets.NVIDIA_API_KEY }}"
+ON_KEY_AS_YAML_1_1_BOOLEAN = True
 
 
 def load(name):
@@ -31,7 +32,7 @@ class GateWorkflow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.wf = load("gate.yml")
-        cls.on = cls.wf.get("on", cls.wf.get(True))  # YAML 1.1 đọc khóa "on" thành True
+        cls.on = cls.wf.get("on", cls.wf.get(ON_KEY_AS_YAML_1_1_BOOLEAN))
         cls.jobs = cls.wf["jobs"]
         cls.steps = [s for j in cls.jobs.values() for s in j["steps"]]
 
@@ -73,10 +74,9 @@ class GateWorkflow(unittest.TestCase):
         self.assertIn('--slot "$SLOT"', run[0])
         self.assertNotIn("--dry-run", run[0])
 
-    def test_every_job_has_a_timeout_under_the_github_limit(self):
+    def test_job_timeouts_fit_github_and_run_step_ends_first_so_upload_still_runs(self):
         for name, job in self.jobs.items():
             self.assertLess(job["timeout-minutes"], 360, name)
-        # bước chạy lượt hết giờ trước job, để còn kịp upload thư mục lượt
         step = next(s for s in self.runs("luot") if "-m runner run " in s["run"])
         self.assertLess(step["timeout-minutes"], self.jobs["luot"]["timeout-minutes"])
 
@@ -109,10 +109,10 @@ class GateWorkflow(unittest.TestCase):
             else:
                 self.assertEqual((path[-2:], value), (("env", "NVIDIA_API_KEY"), SECRET))
                 self.assertEqual(path[:3], ("jobs", "luot", "steps"))
-        self.assertEqual(len(hits), 2)   # một khóa, một giá trị
+        one_env_key_and_its_value = 2
+        self.assertEqual(len(hits), one_env_key_and_its_value)
 
     def test_no_expression_is_pasted_into_a_script(self):
-        # ${{ inputs.* }} trong run: là chèn lệnh shell; dữ liệu đi qua env
         for s in self.steps:
             self.assertIsNone(re.search(r"\$\{\{", s.get("run", "")), s.get("run"))
 
