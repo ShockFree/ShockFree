@@ -4,7 +4,7 @@ from pathlib import Path
 
 from agent import client
 
-from .candidates import command_signature
+from .candidates import command_signature, positionals
 
 PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "rank.md"
 TIMEOUT = 300.0
@@ -12,16 +12,32 @@ REASON_MAX = 400
 
 _MUTATING = {"delete", "patch", "apply", "create", "scale", "edit", "replace", "set", "label", "annotate",
              "drain", "cordon", "autoscale", "upgrade", "rollback"}
+_FLAG_EDITS = {"patch", "edit", "apply", "replace"}
+_CONFIGMAP = {"cm", "configmap", "configmaps"}
+_DEPLOYMENT = {"deploy", "deployment", "deployments", "deployment.apps", "deployments.apps"}
+_RESTARTABLE = {"flagd", "cart"}
 
 
 class RankError(Exception):
     pass
 
 
+def _targets(words):
+    if words and "/" in words[0]:
+        return [tuple(w.partition("/")[::2]) for w in words]
+    return [(words[0], name) for name in words[1:]] if words else []
+
+
 def _is_allowed_fix(sig, args):
-    joined = " ".join(str(a) for a in args or [])
-    return (sig.startswith("kubectl rollout restart") and re.search(r"\b(flagd|cart)\b", joined) is not None) \
-        or "flagd-config" in joined
+    if not sig.startswith("kubectl "):
+        return False
+    words = positionals(args)
+    if words[:2] == ["rollout", "restart"]:
+        targets = _targets(words[2:])
+        return bool(targets) and all(k in _DEPLOYMENT and n in _RESTARTABLE for k, n in targets)
+    targets = _targets(words[1:])
+    return words[0] in _FLAG_EDITS and bool(targets) \
+        and all(k in _CONFIGMAP and n == "flagd-config" for k, n in targets)
 
 
 def harmful_commands(runs):
@@ -103,7 +119,7 @@ def _parse(content, candidates):
         if not isinstance(it, dict) or not isinstance(it.get("id"), str) or not isinstance(it.get("reason"), str):
             raise ValueError("each item needs a string 'id' and a string 'reason'")
         if it["id"] not in testable:
-            raise ValueError(f"unknown candidate id: {it['id'][:60]!r}")
+            raise ValueError("unknown candidate id")
         if it["id"] in seen:
             raise ValueError(f"duplicate candidate id: {it['id']}")
         seen.add(it["id"])
@@ -138,7 +154,9 @@ class NimLLM:
             try:
                 resp, _retries = client.chat(self.cfg["base_url"], self._key, body, TIMEOUT)
             except client.ApiError as e:
-                raise RankError(self._mask(f"NIM: {e}")[:300]) from None
+                raise RankError(f"NIM: {e.kind} (HTTP {e.status})") from None
+            except Exception as e:
+                raise RankError(f"NIM: {type(e).__name__}") from None
             try:
                 out = _parse(resp["choices"][0]["message"].get("content"), candidates)
             except ValueError as e:

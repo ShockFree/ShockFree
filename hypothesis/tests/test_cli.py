@@ -1,4 +1,5 @@
 import contextlib
+import http.client
 import io
 import json
 import os
@@ -159,6 +160,68 @@ class CliTests(unittest.TestCase):
             code, _, err = self.propose()
         self.assertEqual(code, 2)
         self.assertIn("NVIDIA_API_KEY", err)
+
+    def propose_with_key(self, key):
+        with mock.patch.object(envfile, "load_env", return_value=True), \
+                mock.patch.dict(os.environ, {"NVIDIA_API_KEY": key}), \
+                mock.patch.object(client, "BACKOFF", ()), \
+                mock.patch.object(http.client.HTTPSConnection, "connect",
+                                  side_effect=OSError("blocked in test")) as connect:
+            code, out, err = self.propose()
+        for part in ("FIRSTHALF0123", "SECONDHALF4567"):
+            self.assertNotIn(part, out + err)
+        return code, err, connect
+
+    def test_key_with_trailing_newline_is_stripped(self):
+        for end in ("\r\n", "\n", "\r", "  "):
+            with self.subTest(repr(end)):
+                code, err, connect = self.propose_with_key("FIRSTHALF0123-SECONDHALF4567" + end)
+                self.assertEqual(code, 2)
+                self.assertIn("network", err)
+                connect.assert_called()
+
+    def test_key_with_inner_newline_or_space_is_refused_without_printing_it(self):
+        for middle in ("\r\n", "\n", " "):
+            with self.subTest(repr(middle)):
+                code, err, connect = self.propose_with_key(f"FIRSTHALF0123{middle}SECONDHALF4567")
+                self.assertEqual(code, 2)
+                self.assertIn("NVIDIA_API_KEY", err)
+                connect.assert_not_called()
+
+    def test_refuses_a_probe_batch_of_another_incident(self):
+        write_recipe(self.root, incident={"flag": "cartFailure", "variant": "50%"})
+        code, _, err = self.propose("--fake")
+        self.assertEqual(code, 2)
+        self.assertIn("sự cố", err)
+        self.assertFalse(self.out.exists())
+
+    def test_refuses_a_real_ranking_of_a_dry_run_batch(self):
+        path = self.batch / "batch.json"
+        state = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**state, "dry_run": True}), encoding="utf-8")
+        with mock.patch.object(envfile, "load_env", return_value=True), \
+                mock.patch.dict(os.environ, {"NVIDIA_API_KEY": "dummy-not-a-key"}), \
+                mock.patch.object(client, "chat") as chat:
+            code, _, err = self.propose()
+        self.assertEqual(code, 2)
+        self.assertIn("dry-run", err)
+        chat.assert_not_called()
+        self.assertFalse((self.batch / "hypotheses.json").exists())
+
+    def test_make_recipe_refuses_a_changed_runbook_or_base_branch(self):
+        self.assertEqual(self.propose("--fake")[0], 0)
+        frozen = self.doc()
+        runbook = (self.root / "runbook.md").read_text(encoding="utf-8")
+        for label, doc, text in (("runbook", frozen, runbook + "- added later\n"),
+                                 ("base branch", {**frozen, "base_branch": "other"}, runbook)):
+            with self.subTest(label):
+                self.out.write_text(json.dumps(doc), encoding="utf-8")
+                (self.root / "runbook.md").write_text(text, encoding="utf-8")
+                code, _, err = self.make(self.root / "c.yaml")
+                self.assertEqual(code, 2)
+                self.assertIn("đã khác", err)
+                self.assertFalse((self.root / "c.yaml").exists())
+                self.assertFalse((self.root / "c.runbooks").exists())
 
     def test_refuses_a_recipe_the_probe_runs_did_not_use(self):
         (self.root / "runbook.md").write_text("- something else\n", encoding="utf-8")

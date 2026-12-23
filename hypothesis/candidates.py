@@ -9,10 +9,11 @@ from runner.recipe import REPO_ROOT
 RBAC_PATH = REPO_ROOT / "aftershock-prep" / "agent-rbac.yaml"
 WRITE_VERBS = ("create", "update", "patch", "delete", "deletecollection")
 MIN_FRAGMENT = 12
-_KUBECTL_VALUE_FLAGS = {"-n", "--namespace", "-o", "--output", "-l", "--selector", "-c", "--container"}
+_KUBECTL_VALUE_FLAGS = {"-n", "--namespace", "-o", "--output", "-l", "--selector", "-c", "--container",
+                        "-p", "--patch", "--patch-file", "--type", "--field-manager", "-f", "--filename"}
 
 
-def command_signature(name, args):
+def positionals(args):
     words, skip = [], False
     for a in (str(x) for x in (args or [])):
         if skip:
@@ -21,6 +22,11 @@ def command_signature(name, args):
             skip = a in _KUBECTL_VALUE_FLAGS
         else:
             words.append(a)
+    return words
+
+
+def command_signature(name, args):
+    words = positionals(args)
     if not words:
         return None
     n = 2 if words[0] in ("rollout", "set") else 1

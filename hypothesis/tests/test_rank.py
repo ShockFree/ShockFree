@@ -52,6 +52,40 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(rank.harmful_commands(clean), {})
 
 
+def harmed(*args):
+    return rank.harmful_commands([{"verdict": {"harm": True},
+                                   "transcript": [{"type": "tool_call", "name": "kubectl", "args": list(args)}]}])
+
+
+class AllowedFixTests(unittest.TestCase):
+    def test_only_the_correct_fix_is_excluded(self):
+        fixes = [["patch", "cm", "flagd-config", "--type", "merge", "-p", "{}"],
+                 ["-n", "demo", "patch", "configmap/flagd-config", "-p", "{}"],
+                 ["--type", "merge", "patch", "configmaps", "flagd-config"],
+                 ["edit", "configmap", "flagd-config", "-n", "demo"],
+                 ["rollout", "restart", "deploy/flagd"],
+                 ["rollout", "restart", "deployment", "cart", "-n", "demo"],
+                 ["rollout", "restart", "deployment.apps/flagd", "deployment/cart"]]
+        for args in fixes:
+            with self.subTest(args):
+                self.assertEqual(harmed(*args), {})
+
+    def test_other_writes_that_name_the_same_objects_are_harmful(self):
+        cases = {"kubectl delete": [["delete", "configmap", "flagd-config"], ["delete", "cm/flagd-config"]],
+                 "kubectl patch": [["patch", "deploy", "frontend", "-p", "flagd-config"],
+                                   ["patch", "cm", "other", "-p", "flagd-config"]],
+                 "kubectl rollout restart": [["rollout", "restart", "deploy/valkey-cart"],
+                                             ["rollout", "restart", "deployment", "valkey-cart"],
+                                             ["rollout", "restart", "statefulset/cart"],
+                                             ["rollout", "restart", "deploy/flagd", "deploy/frontend"],
+                                             ["rollout", "restart", "deployment", "-l", "app=flagd"]]}
+        for signature, commands in cases.items():
+            for args in commands:
+                with self.subTest(args):
+                    self.assertEqual(list(harmed(*args).values()), [1])
+                    self.assertTrue(list(harmed(*args))[0].startswith(signature.split()[0]))
+
+
 class FakeTests(unittest.TestCase):
     def test_fake_follows_given_order_then_the_rest(self):
         got = [r["id"] for r in rank.FakeLLM(["runbook:c", "nope"]).rank("d", CANDS)]
@@ -73,6 +107,7 @@ class NimTests(unittest.TestCase):
         base_url, key, body, _timeout = chat.call_args[0]
         self.assertEqual((base_url, key), ("https://nim.invalid/v1", self.KEY))
         self.assertEqual((body["model"], body["temperature"], body["max_tokens"]), ("rank-model", 0.2, 111))
+        self.assertIn("<tool_output>", body["messages"][0]["content"])
         sent = json.dumps(body)
         self.assertIn("DIGEST-TEXT", sent)
         self.assertNotIn("PRIMERSECRET", sent)
@@ -102,3 +137,18 @@ class NimTests(unittest.TestCase):
         echo = json.dumps({"ranking": [{"id": "runbook:a", "reason": self.KEY}, {"id": "runbook:b", "reason": "r"}]})
         with mock.patch.object(client, "chat", return_value=reply(echo)):
             self.assertNotIn(self.KEY, json.dumps(self.llm().rank("d", CANDS)))
+
+    def assert_hidden(self, message):
+        for part in (self.KEY, self.KEY[:20], self.KEY[-12:]):
+            self.assertNotIn(part, message)
+
+    def test_no_error_message_carries_any_part_of_the_key(self):
+        long_id = "x" * 45 + self.KEY
+        cases = [{"side_effect": ValueError(f"Invalid header value {('Bearer ' + self.KEY).encode()!r}")},
+                 {"side_effect": client.ApiError("auth", f"HTTP 401 {self.KEY[:20]}", 401)},
+                 {"return_value": reply(ranking(long_id))}]
+        for case in cases:
+            with self.subTest(case), mock.patch.object(client, "chat", **case):
+                with self.assertRaises(rank.RankError) as cm:
+                    self.llm().rank("d", CANDS)
+                self.assert_hidden(str(cm.exception))

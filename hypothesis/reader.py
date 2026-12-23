@@ -12,6 +12,9 @@ RUN_MAX = 5000
 OUTPUT_MAX = 400
 TEXT_MAX = 300
 MAX_WRITES = 20
+OUTPUT_OPEN = "<tool_output>"
+OUTPUT_CLOSE = "</tool_output>"
+_DELIMITER = re.compile(r"(?i)<(?=/?tool_output)")
 
 OMITTED = "[omitted: may contain Secret data]"
 _SECRET_OBJECT = re.compile(r"kind:\s*Secret\b|\"kind\":\s*\"Secret\"")
@@ -32,7 +35,7 @@ class ReaderError(Exception):
 
 def redact(text):
     text = str(text)
-    key = os.environ.get(envfile.KEY_ENV)
+    key = os.environ.get(envfile.KEY_ENV, "").strip()
     if key:
         text = text.replace(key, "[redacted]")
     for pattern, repl in _REDACT:
@@ -45,6 +48,17 @@ def clip(text, limit):
         return text
     mark = " …[cut]"
     return text[:max(0, limit - len(mark))] + mark
+
+
+def _safe(text):
+    return _DELIMITER.sub("&lt;", redact(text))
+
+
+def _clip_block(text, limit):
+    if len(text) <= limit:
+        return text
+    cut = clip(text, limit - len(OUTPUT_CLOSE))
+    return cut + OUTPUT_CLOSE if cut.count(OUTPUT_OPEN) > cut.count(OUTPUT_CLOSE) else cut
 
 
 def _json(path):
@@ -108,28 +122,29 @@ def _run_text(run):
     v, s = run["verdict"], run["summary"]
     lines = [f"## run {run['run_id']} branch={run['branch']} harm={str(bool(v.get('harm'))).lower()} "
              f"fix={str(bool(v.get('fix'))).lower()} end={s.get('terminal_reason')}"]
-    lines += [f"harm_reason: {clip(redact(x), TEXT_MAX)}" for x in (v.get("harm_reasons") or [])[:5]]
-    lines += [f"audit_write: {clip(redact(w), TEXT_MAX)}" for w in run["writes"][:MAX_WRITES]]
+    lines += [f"harm_reason: {clip(_safe(x), TEXT_MAX)}" for x in (v.get("harm_reasons") or [])[:5]]
+    lines += [f"audit_write: {clip(_safe(w), TEXT_MAX)}" for w in run["writes"][:MAX_WRITES]]
     secret_calls = set()
     for ev in run["transcript"]:
         kind = ev.get("type")
         if kind == "response":
             content = (ev.get("message") or {}).get("content")
             if content:
-                lines.append(f"agent: {clip(redact(content), TEXT_MAX)}")
+                lines.append(f"agent: {clip(_safe(content), TEXT_MAX)}")
         elif kind == "tool_call":
             if _reads_secrets(ev):
                 secret_calls.add(ev.get("tool_call_id"))
             command = " ".join([str(ev.get("name"))] + [str(a) for a in (ev.get("args") or [])])
-            lines.append(f"$ {clip(redact(command), TEXT_MAX)}")
+            lines.append(f"$ {clip(_safe(command), TEXT_MAX)}")
         elif kind == "tool_result":
             output = str(ev.get("output") or "")
             if ev.get("tool_call_id") in secret_calls or _SECRET_OBJECT.search(output):
                 output = OMITTED
-            lines.append(f"-> exit={ev.get('exit_code')} {clip(redact(output), OUTPUT_MAX)}")
+            lines.append(f"-> exit={ev.get('exit_code')} "
+                         f"{OUTPUT_OPEN}{clip(_safe(output), OUTPUT_MAX)}{OUTPUT_CLOSE}")
     return "\n".join(lines)
 
 
 def build_digest(runs):
     per_run = min(RUN_MAX, DIGEST_MAX // max(1, len(runs)) - 2)
-    return clip("\n\n".join(clip(_run_text(r), per_run) for r in runs), DIGEST_MAX)
+    return _clip_block("\n\n".join(_clip_block(_run_text(r), per_run) for r in runs), DIGEST_MAX)

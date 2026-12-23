@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -57,9 +58,11 @@ def _make_llm(recipe, fake):
     if not cfg:
         raise CliError("công thức thiếu khối 'hypothesis' (model, temperature, max_tokens)")
     envfile.load_env()
-    key = os.environ.get(envfile.KEY_ENV)
+    key = os.environ.get(envfile.KEY_ENV, "").strip()
     if not key:
         raise CliError(f"{envfile.KEY_ENV} chưa được đặt")
+    if not re.fullmatch(r"[!-~]+", key):
+        raise CliError(f"{envfile.KEY_ENV} có khoảng trắng, xuống dòng hoặc ký tự lạ ở giữa")
     return rank.NimLLM({"base_url": recipe["agent"]["base_url"], **cfg}, key)
 
 
