@@ -14,7 +14,6 @@ from .regression import GateError, check_batch, record_baseline, summary
 from .report import write_report
 
 RUNS_DIR = REPO_ROOT / "aftershock-prep" / "results" / "runs"
-# Mã thoát của gate-check. 2 (đầu vào không hợp lệ) cũng phải được CI coi là đỏ.
 GATE_EXIT = {GATE_PASS: 0, GATE_BLOCK: 1, GATE_INCONCLUSIVE: 3}
 
 

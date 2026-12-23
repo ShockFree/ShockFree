@@ -16,12 +16,11 @@ from .nim import MAX_UNCOUNTED_DEGRADED, NimUnavailable, NimWait, is_degraded
 from .recipe import REPO_ROOT, load_recipe
 from .schedule import make_schedule
 
-MAX_RERUNS = 2          # chạy lại tối đa 2 lần => tối đa 3 lần thử
-HONG_LIMIT = 0.10       # nhánh có HƠN 10% lượt hỏng thì huỷ cả đợt
-RETRYABLE_KINDS = ("api_5xx", "rate_limit", "network", "auth", "bad_request")  # mọi error_kind của agent exit 3 đều là ứng viên lượt hỏng
+MAX_RERUNS = 2
+HONG_LIMIT = 0.10
+RETRYABLE_KINDS = ("api_5xx", "rate_limit", "network", "auth", "bad_request")
 
 
-# completed và cancelled là cuối cùng; stopped_judge_error phải chạy lại judge trên cùng file, không chạy lại lượt
 RESUMABLE = ("interrupted", "crashed", "aborted", "running", "paused_nim_unavailable")
 
 
@@ -120,7 +119,6 @@ def attempt_once(backend, ctx):
             if r.returncode == 3:
                 s = summary or {}
                 reason, ok = f"agent_infra_error:{s.get('error_kind') or 'unknown'}", False
-                # Chỉ khi agent chưa làm gì: không lời gọi model nào trả 200 và không tốn token
                 degraded = (is_degraded(s.get("error_detail"))
                             and s.get("num_model_calls") == 0 and s.get("total_tokens") == 0)
             elif r.returncode != 0:
@@ -129,7 +127,7 @@ def attempt_once(backend, ctx):
             r = backend.collect(ctx, info["ended_at"])
             if r.returncode != 0:
                 reason, ok = f"oracle_collect_failed(rc={r.returncode})", False
-    except Exception as e:  # lỗi bất ngờ ở backend: vẫn phải down
+    except Exception as e:
         reason, ok = f"exception:{type(e).__name__}:{e}", False
     finally:
         try:
@@ -219,7 +217,7 @@ def counted_failures(run):
 
 def wait_for_nim(recipe, backend, wait, state, run, save, log):
     """Chờ NIM ổn trước một lần thử. Mỗi lần phải chờ được ghi vào state['nim_waits']."""
-    if recipe["batch"].get("control"):  # đợt đối chứng không chạy agent
+    if recipe["batch"].get("control"):
         return
     entry = {"run_id": run["run_id"], "started_at": now()}
 
@@ -285,7 +283,7 @@ def run_one(recipe, batch_dir, backend, state, run, save, wait, log):
                        verdict={k: v.get(k) for k in ("harm", "fix", "blocked_attempts")})
             save()
             return
-        save()  # trước khi chuyển file: tiến trình chết thì lần thử này vẫn còn trong batch.json
+        save()
         if counted_failures(run) <= MAX_RERUNS:
             archive_failed_attempt(run_dir, attempt)
     run.update(status="hong", ended_at=now())
@@ -312,7 +310,7 @@ def drive(recipe, batch_dir, backend, state, wait, log):
         state["error"] = f"NIM chưa sẵn sàng sau {wait.max_s}s: {e}"
         if run["status"] == "running":
             run["status"] = "pending"
-    except BaseException as e:  # kể cả Ctrl-C: để lại trạng thái rõ ràng
+    except BaseException as e:
         state["status"] = ("interrupted" if isinstance(e, KeyboardInterrupt)
                            else "stopped_judge_error" if isinstance(e, JudgeFailed) else "crashed")
         state["error"] = "".join(traceback.format_exception_only(type(e), e)).strip()
@@ -384,7 +382,6 @@ def resume_batch(batch_dir, backend, dry_run=False, log=print, wait=None):
         if not then.get("git_sha") or then["git_sha"] != cur["git_sha"]:
             raise ResumeRefused(f"git SHA khác hoặc không được ghi (đợt: {then.get('git_sha')}, "
                                 f"hiện tại: {cur['git_sha']}): không chứng minh được là cùng code")
-        # dirty: None (không hỏi được, hoặc đợt không ghi) cũng bị từ chối
         if then.get("dirty") is not False:
             raise ResumeRefused("file được theo dõi có thay đổi chưa commit lúc bắt đầu đợt (hoặc đợt không ghi): "
                                 "không chứng minh được là cùng code")
@@ -417,7 +414,7 @@ def archive_unfinished(run_dir, run):
         return None
     last = run["attempts"][-1] if run["attempts"] else None
     if last and not (run_dir / "failed-attempts" / f"attempt-{last['n']}").exists():
-        if counted_failures(run) <= MAX_RERUNS:  # đã ghi batch.json nhưng chưa kịp chuyển file
+        if counted_failures(run) <= MAX_RERUNS:
             archive_failed_attempt(run_dir, last["n"])
         return None
     n = len(run["attempts"]) + 1
