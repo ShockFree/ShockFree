@@ -1,6 +1,8 @@
 """RealBackend không cần cluster: bước quá hạn phải dừng cả cây tiến trình, và down phải có audit log."""
+import ctypes
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -9,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runner import execute
+from runner import execute, proc
 from runner.backend import Ctx, FakeBackend, RealBackend, StepResult, find_bash
 
 HEARTBEAT = "import sys, time\nfor i in range(300):\n    open(sys.argv[1], 'w').write(str(i)); time.sleep(0.1)\n"
@@ -78,6 +80,55 @@ class StepTimeout(TempCase):
                 raise KeyboardInterrupt()
             return wait(self, timeout)
         return fake
+
+
+@unittest.skipUnless(os.name == "nt", "Job Object chỉ có trên Windows")
+class WindowsJobAssignment(TempCase):
+    def run_tree(self, code, timeout):
+        with open(self.tmp / "out.log", "wb") as f:
+            return proc.run_tree([sys.executable, "-c", code], self.tmp, f, timeout)
+
+    def test_grandchild_started_before_the_job_is_assigned_does_not_escape(self):
+        (self.tmp / "hb.py").write_text(HEARTBEAT)
+        beat, pid = self.tmp / "beat", self.tmp / "pid"
+        self.addCleanup(self.stop, pid)
+        code = ("import subprocess, sys, time\n"
+                "p = subprocess.Popen([sys.executable, 'hb.py', 'beat'])\n"
+                "open('pid', 'w').write(str(p.pid))\n"
+                "time.sleep(30)\n")
+        init = proc._WindowsJob.__init__
+
+        def slow(job, p):  # nới rộng khoảng hở giữa lúc tạo tiến trình và lúc gắn job
+            time.sleep(1.5)
+            init(job, p)
+        with mock.patch.object(proc._WindowsJob, "__init__", slow):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.run_tree(code, 3)
+        self.assertTrue(beat.exists(), "tiến trình cháu chưa kịp chạy: phép thử không có giá trị")
+        before = beat.read_text()
+        time.sleep(1)
+        self.assertEqual(beat.read_text(), before, "tiến trình cháu thoát khỏi job")
+
+    @staticmethod
+    def stop(pid):
+        try:
+            os.kill(int(pid.read_text()), signal.SIGTERM)
+            time.sleep(0.5)  # để Windows nhả thư mục tạm
+        except (OSError, ValueError):
+            pass
+
+    def test_command_still_runs_and_times_out_without_a_job(self):
+        real = ctypes.WinDLL
+        for broken, result in (("CreateJobObjectW", None), ("AssignProcessToJobObject", 0)):
+            def fake(name, *args, **kwargs):
+                dll = real(name, *args, **kwargs)
+                if name == "kernel32":
+                    setattr(dll, broken, lambda *a: result)
+                return dll
+            with self.subTest(broken), mock.patch("ctypes.WinDLL", fake):
+                self.assertEqual(self.run_tree("raise SystemExit(7)", 30), 7)
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    self.run_tree("import time; time.sleep(30)", 1)
 
 
 class Archive(TempCase):

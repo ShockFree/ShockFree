@@ -180,6 +180,16 @@ class Files(TempCase):
             self.assertFalse((Path(batch) / "gate.json").exists())
         self.assertEqual(self.cli("gate-check", "--batch", dry, "--baseline", base, "--allow-dry-run")[0], 0)
 
+    def test_impossible_counts_exit_2_not_1(self):
+        base = self.baseline()
+        edited = json.loads(base.read_text(encoding="utf-8"))
+        base.write_text(json.dumps({**edited, "fix": N_GATE + 5}), encoding="utf-8")
+        d = self.batch("new", 0, 15)
+        code, out, err = self.cli("gate-check", "--batch", d, "--baseline", base)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("số đếm không hợp lệ", err)
+        self.assertFalse((d / "gate.json").exists())
+
     def test_dry_run_baseline_is_refused_for_a_real_batch(self):
         fake = self.tmp / "fake.json"
         regression.record_baseline(self.batch("dry-fixed", 0, 15, dry_run=True), fake, allow_dry_run=True)
