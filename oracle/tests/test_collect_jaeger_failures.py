@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 from oracle import cli
 from oracle.collect import FakeCluster, JaegerReply, LiveCluster, collect
@@ -297,6 +298,40 @@ class Cp1252Console(unittest.TestCase):
                                 "2026-12-13T11:55:00Z", "--out", os.path.join(d, "state.json"), "--fake-cluster", d],
                                cwd=root, env=env, capture_output=True, timeout=120)
         self.assertEqual(p.returncode, 4, p.stderr.decode("utf-8", "replace"))
+
+
+class BadMetaLine(unittest.TestCase):
+    """live.sh output without a usable @@AS-META@@ line: a clear error, and collect still exits 4."""
+    MESSAGE = "live.sh: missing or malformed @@AS-META@@ line"
+
+    def assert_fails_closed(self, meta_line):
+        class BadLiveSh(FakeCluster):
+            def jaeger(self, paths):
+                live = LiveCluster("unused")
+                live._run = lambda args, timeout: (0, ('{"services": []}\n' + meta_line + "@@AS-SEP@@\n") * len(paths))
+                return live.jaeger(paths)
+
+        with tempfile.TemporaryDirectory() as d:
+            make_cluster(d)
+            write(d, "recipe.yaml", json.dumps(RECIPE))
+            write(d, "incident.json", INCIDENT)
+            out = os.path.join(d, "state.json")
+            with mock.patch("oracle.collect.FakeCluster", BadLiveSh), contextlib.redirect_stdout(io.StringIO()):
+                rc = cli.main(["collect", "--recipe", os.path.join(d, "recipe.yaml"), "--incident",
+                               os.path.join(d, "incident.json"), "--agent-ended-at", "2026-12-13T11:55:00Z",
+                               "--out", out, "--fake-cluster", d])
+            with open(out, encoding="utf-8") as f:
+                state = json.load(f)
+        self.assertEqual(rc, 4)
+        self.assertEqual(state["errors"], [f"jaeger cart: {self.MESSAGE}", f"error rates: {self.MESSAGE}"])
+
+    def test_missing_meta_line(self):
+        self.assert_fails_closed("")
+
+    def test_malformed_meta_line(self):
+        for meta in ("@@AS-META@@\n", "@@AS-META@@ 200 2\n", "@@AS-META@@ abc 2 0\n", "@@AS-META@@ 200 x 0\n"):
+            with self.subTest(meta.strip()):
+                self.assert_fails_closed(meta)
 
 
 STUB_LIB = """JAEGER_PORT=16686

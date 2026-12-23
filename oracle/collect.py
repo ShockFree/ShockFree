@@ -79,10 +79,15 @@ class LiveCluster:
             raise RuntimeError(f"jaeger: {len(chunks)} answers for {len(paths)} queries")
         replies = []
         for chunk in chunks[:len(paths)]:
-            body, _, meta = chunk.rpartition(META)
-            http, size, curl_rc = meta.split()
-            replies.append(JaegerReply(body.strip(), int(http) or None,
-                                       None if curl_rc == "0" else f"curl exit {curl_rc}", int(size)))
+            body, marker, meta = chunk.rpartition(META)
+            try:
+                http, size, curl_rc = map(int, meta.split())
+            except ValueError:
+                marker = ""
+            if not marker:
+                raise RuntimeError(f"live.sh: missing or malformed {META} line")
+            replies.append(JaegerReply(body.strip(), http or None,
+                                       f"curl exit {curl_rc}" if curl_rc else None, size))
         return replies
 
     def ofrep(self):
@@ -279,9 +284,7 @@ def loadgen_checkout(text):
 def is_no_traces_answer(reply):
     """Is this the v3 gateway saying that a traces search matched nothing (a service without traffic)?
 
-    UNVERIFIED on the sandbox: taken from returnTraces in Jaeger's apiv3/http_gateway.go on main, which
-    answers an empty result with HTTP 404 and {"error":{"httpCode":404,"message":"No traces found"}}.
-    Runner still has to check it with one curl -i for a service with no traffic.
+    Confirmed on the sandbox (Jaeger v2 in the chart we run) on 2026-12-23.
     """
     if reply.error or reply.http != 404:
         return False
