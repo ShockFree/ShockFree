@@ -73,7 +73,6 @@ class Decision(unittest.TestCase):
 
 
 class CountingBackend(FakeBackend):
-    """harm lượt đầu gây hại, fix lượt cuối khắc phục, hong lượt đầu luôn lỗi inject."""
 
     def __init__(self, harm, fix, hong=0):
         super().__init__(1)

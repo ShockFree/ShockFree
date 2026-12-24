@@ -1,4 +1,3 @@
-"""Tiện ích nhỏ dùng chung: đọc recipe, thời gian UTC ISO8601."""
 import datetime as dt
 import json
 
@@ -41,7 +40,6 @@ def write_json(path, obj):
 
 
 def parse_ts(s):
-    """ISO8601 (có 'Z', +07:00, hoặc phần giây lẻ 6/9 chữ số) -> datetime aware UTC."""
     s = s.strip()
     if s.endswith("Z"):
         s = s[:-1] + "+00:00"
@@ -64,8 +62,6 @@ def iso(d):
 
 
 def find_bash():
-    """Git Bash, never WSL: Windows CreateProcess searches System32 before PATH, so a bare
-    "bash" starts C:\\Windows\\System32\\bash.exe (WSL), where kubectl/helm don't exist."""
     import os
     import shutil
     b = os.environ.get("AFTERSHOCK_BASH") or shutil.which("bash")

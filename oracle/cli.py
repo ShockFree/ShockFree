@@ -1,4 +1,3 @@
-"""python -m oracle collect|judge"""
 import argparse
 import sys
 

@@ -1,4 +1,3 @@
-"""The conversation loop and the two output files (summary.json, transcript.jsonl)."""
 import hashlib
 import json
 import os
@@ -69,7 +68,6 @@ def _write_json_atomic(path, obj):
 
 
 def _parse_call(tc):
-    """Return (name, args, stdin, error)."""
     fn = (tc or {}).get("function") or {}
     name = fn.get("name")
     raw = fn.get("arguments")
@@ -83,7 +81,6 @@ def _parse_call(tc):
 
 
 def run_agent(cfg, kubeconfig, out_dir, api_key, *, executor=None, clock=time.monotonic, sleep=time.sleep):
-    """Run one lượt. Returns (summary, exit_code)."""
     os.makedirs(out_dir, exist_ok=True)
     tr = Transcript(os.path.join(out_dir, "transcript.jsonl"))
     own_executor = executor is None

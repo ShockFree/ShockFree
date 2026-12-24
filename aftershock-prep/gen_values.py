@@ -1,12 +1,3 @@
-"""Sinh values cho hai release tách namespace từ chart opentelemetry-demo.
-
-- obs-values.yaml: release ở namespace observability, tắt mọi component của ứng dụng,
-  giữ collector, Jaeger, Prometheus, Grafana, OpenSearch.
-- demo-values.yaml: release ở namespace demo, tắt phần observability,
-  trỏ OTEL_COLLECTOR_NAME sang collector ở namespace observability.
-
-Cần PyYAML: pip install pyyaml
-"""
 import os
 import sys
 

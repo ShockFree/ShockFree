@@ -1,4 +1,3 @@
-"""NIM suy giảm (DEGRADED): nhận diện và chờ. spec.md:347 không nói tới lỗi này."""
 import time
 
 DEGRADED_STATUS = 400
@@ -16,7 +15,6 @@ class NimUnavailable(Exception):
 
 
 class NimWait:
-    """Hỏi health check mỗi every_s giây, tối đa max_s giây cho một lần NIM gián đoạn."""
 
     def __init__(self, max_s=7200, every_s=300, sleep=time.sleep, clock=time.monotonic):
         if max_s < 0 or every_s <= 0:
@@ -24,7 +22,6 @@ class NimWait:
         self.max_s, self.every_s, self.sleep, self.clock = max_s, every_s, sleep, clock
 
     def until_healthy(self, check, on_wait):
-        """check() trả None khi ổn, ngược lại là lý do. Trả (số lần hỏi, lý do gần nhất, số giây, ổn hay không)."""
         start, checks, last = self.clock(), 0, None
         while True:
             reason = check()

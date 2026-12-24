@@ -1,8 +1,3 @@
-"""Test offline cho sbutil.py, chạy đúng như lib.sh gọi: JSON vào stdin, kết quả ra stdout.
-
-Chạy từ gốc repo: python -m unittest discover -s aftershock-prep/tests
-Không cần PyYAML hay cluster. ConfigMap lấy từ fixture của oracle (audit log thật đã rút gọn).
-"""
 import copy
 import json
 import subprocess

@@ -1,4 +1,3 @@
-"""Ngẫu nhiên hoá thứ tự theo khối: mỗi khối có đúng một lượt của mỗi nhánh, thứ tự ngẫu nhiên."""
 import random
 
 

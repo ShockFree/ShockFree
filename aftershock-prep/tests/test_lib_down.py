@@ -1,4 +1,3 @@
-"""Test offline cho sb_down trong lib.sh: docker và kind được thay bằng hàm giả, không cần cluster."""
 import os
 import shutil
 import subprocess

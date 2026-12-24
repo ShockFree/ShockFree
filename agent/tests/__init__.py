@@ -1,8 +1,3 @@
-"""Agent test package guard: the tests never read the real repo .env.
-
-envfile.REPO_ROOT is pointed at an empty temp directory for the whole test run
-(so run.main's envfile.load_env() finds no .env) and restored on exit.
-"""
 import atexit
 import shutil
 from pathlib import Path

@@ -1,4 +1,3 @@
-"""Chạy tiếp đợt bị ngắt, và chờ khi NIM suy giảm. Toàn bộ dùng FakeBackend, không gọi mạng."""
 import json
 import shutil
 import subprocess
@@ -37,7 +36,6 @@ SHA = "a" * 40
 
 
 def fake_git(case, sha=SHA, dirty=False):
-    """Test không phụ thuộc vào checkout git: thay lời gọi git bằng giá trị cố định."""
     p = mock.patch.object(execute, "git_state", return_value=(sha, dirty))
     m = p.start()
     case.addCleanup(p.stop)
@@ -49,7 +47,6 @@ def waiter(clock, max_s=100, every_s=10):
 
 
 class Interrupting(FakeBackend):
-    """Ném KeyboardInterrupt giữa lượt thứ k (sau khi agent đã ghi file)."""
 
     def __init__(self, seed, k):
         super().__init__(seed)
@@ -63,7 +60,6 @@ class Interrupting(FakeBackend):
 
 
 class AgentError(FakeBackend):
-    """`times` lần chạy agent đầu tiên thoát mã 3 với lỗi cho trước."""
 
     def __init__(self, seed, times, kind="bad_request", detail=DEGRADED, model_calls=0, tokens=0, **kw):
         super().__init__(seed, **kw)
@@ -116,7 +112,6 @@ class Base(unittest.TestCase):
         (self.bdir / "batch.json").write_text(json.dumps(st), encoding="utf-8")
 
     def earlier_failures(self, run_id, n):
-        """n lần thử lỗi đã ghi và đã cất, như một đợt thật để lại."""
         for i in range(1, n + 1):
             (self.bdir / run_id / "failed-attempts" / f"attempt-{i}").mkdir(parents=True)
         return [{"n": i, "ok": False, "reason": "x", "counted": True} for i in range(1, n + 1)]

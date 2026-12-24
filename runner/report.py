@@ -1,4 +1,3 @@
-"""report.json + report.html (tĩnh, không tài nguyên ngoài) cho một đợt."""
 import html
 import json
 from pathlib import Path

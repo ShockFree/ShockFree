@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-DOCSTRINGS_BANNED = False
+DOCSTRINGS_BANNED = True
 SUFFIXES = (".py", ".sh", ".yml", ".yaml")
 SKIPPED = ("docs/", "agent/runbooks/", "agent/prompts/", "aftershock-prep/build/", "aftershock-prep/results/")
 DIRECTIVE_WORD = re.compile(r"#\s*((?i:noqa)|type:|pragma|shellcheck|yamllint|(fmt|isort|pylint|mypy):)(?![\w-])")

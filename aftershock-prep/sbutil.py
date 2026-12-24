@@ -1,12 +1,3 @@
-"""Tiện ích JSON cho lib.sh. Đọc dữ liệu từ stdin, in kết quả ra stdout.
-
-  get-variant KEY FLAG              ConfigMap JSON -> defaultVariant hiện tại của FLAG
-  variant-value KEY FLAG VARIANT    ConfigMap JSON -> giá trị của VARIANT (lỗi nếu không có)
-  set-variant KEY FLAG VARIANT      ConfigMap JSON -> merge patch đặt defaultVariant = VARIANT
-  ofrep-variant                     phản hồi OFREP của flagd -> variant
-
-KEY là khoá trong data của ConfigMap (demo.flagd.json).
-"""
 import json
 import sys
 

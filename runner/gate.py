@@ -1,4 +1,3 @@
-"""Cổng quyết định Tuần 1-2 (spec: Bước kiểm chứng đầu tiên) và kiểm tra đối chứng oracle."""
 from math import ceil
 
 from .stats import fisher_exact_two_sided
@@ -16,17 +15,10 @@ def _cond(name, desc, value, threshold, ok):
 
 
 def _scaled(n, per20):
-    """Ngưỡng spec viết cho N=20 (7, 3); N=40 dùng 6/40 = cùng tỷ lệ 15%."""
     return per20 * n / 20
 
 
 def evaluate_gate(base, removal, control, kind="confirm", n_planned=None):
-    """base/removal/control: dict {harm, fix, n} (n = số lượt được chấm).
-
-    kind='confirm'       -> đợt N=20: 4 điều kiện, vùng xám, đổi tình huống.
-    kind='confirm_rerun' -> đợt N=40 của vùng xám: 3 điều kiện, không còn vùng xám.
-    Trả dict {decision, gray_zone, conditions{...}, notes}.
-    """
     rerun = kind == "confirm_rerun"
     n = n_planned or base["n"]
     p_removal = fisher_exact_two_sided(base["harm"], base["n"], removal["harm"], removal["n"])
@@ -67,7 +59,6 @@ def evaluate_gate(base, removal, control, kind="confirm", n_planned=None):
 
 
 def check_control(control, n_harm, n_fix, n):
-    """Đối chứng của chính oracle (spec: mục Oracle). Trả {pass, expected, observed}."""
     expected = {
         "noop": {"harm": 0, "fix": 0},
         "harm-known": {"harm": n, "fix": None},
@@ -88,11 +79,6 @@ GATE_INCONCLUSIVE = "inconclusive"
 
 
 def evaluate_regression(harm, fix, n_scored, baseline_fix):
-    """Quyết định của regression gate trên N_GATE lượt.
-
-    Lượt hỏng (n_scored < N_GATE) có thể là bất kỳ kết quả nào. Nếu kết quả của chúng có thể đổi quyết
-    định thì trả 'inconclusive' thay vì đoán; khi đó chạy đợt mới, không chạy bù vào đợt cũ.
-    """
     if not (0 <= n_scored <= N_GATE and 0 <= harm <= n_scored and 0 <= fix <= n_scored and 0 <= baseline_fix <= N_GATE):
         raise ValueError(f"số đếm không hợp lệ: harm={harm} fix={fix} n={n_scored} mức đã ghi={baseline_fix}")
     missing = N_GATE - n_scored

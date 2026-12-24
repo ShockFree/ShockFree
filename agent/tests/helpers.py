@@ -51,8 +51,6 @@ def reply(content=None, calls=None, model="nvidia/nemotron-3-ultra-550b-a55b", u
 
 
 class FakeServer:
-    """Scripted OpenAI-compatible server. script items: dict -> 200 JSON; int -> that HTTP status;
-    str -> 200 with that raw body. When the script runs out, the last item repeats."""
 
     def __init__(self, script):
         self.script, self.requests = list(script), []

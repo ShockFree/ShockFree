@@ -306,7 +306,6 @@ class WriteOracle(unittest.TestCase):
 
 
 class HelmUpgrade(unittest.TestCase):
-    """Agent runs `helm upgrade demo <chart> -n demo`: release Secret + resource changes, all by the agent SA."""
 
     def helm_events(self):
         pre, cm, dep = pre_agent()

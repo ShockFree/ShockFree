@@ -151,7 +151,6 @@ class Collect(unittest.TestCase):
 
 
 class EndToEnd(unittest.TestCase):
-    """collect --fake-cluster -> judge, through the real CLI."""
 
     def pipeline(self, **kw):
         with tempfile.TemporaryDirectory() as t:

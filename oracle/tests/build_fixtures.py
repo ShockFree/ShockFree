@@ -1,10 +1,3 @@
-"""Rebuild oracle/tests/fixtures/base_events.jsonl from a real audit log (read-only).
-
-    python oracle/tests/build_fixtures.py D:/AfterShock/aftershock-prep/results/audit-run-20261213-180327.log
-
-Keeps only the events the judge needs as "before" and as templates, and drops
-managedFields and requestObject of the big helm creates so the file stays small.
-"""
 import json
 import sys
 

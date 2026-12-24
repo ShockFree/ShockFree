@@ -185,7 +185,6 @@ class TestRecipe(unittest.TestCase):
 
 
 class ScriptedBackend(FakeBackend):
-    """Fake với kịch bản lỗi: fails[(run_id, attempt)] = (step, returncode, error_kind)."""
 
     def __init__(self, fails, seed=1):
         super().__init__(seed)

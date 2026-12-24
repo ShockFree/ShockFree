@@ -1,7 +1,3 @@
-"""Regression gate: ghi mức của cấu hình đã sửa, rồi so một đợt mới với mức đó.
-
-Cả hai lệnh nhận một đợt kind=gate đã hoàn tất (một nhánh, N_GATE lượt). Quyết định ở gate.evaluate_regression.
-"""
 from pathlib import Path
 
 from .execute import read_json, write_json
@@ -12,7 +8,7 @@ SCHEMA = 1
 
 
 class GateError(Exception):
-    """Đầu vào không dùng để ra quyết định được. Không bao giờ coi là 'pass'."""
+    pass
 
 
 def _load_batch(batch_dir, allow_dry_run):
@@ -33,7 +29,6 @@ def _load_batch(batch_dir, allow_dry_run):
 
 
 def record_baseline(batch_dir, out, allow_dry_run=False):
-    """Ghi mức của cấu hình đã sửa ra file JSON. Từ chối mức không dùng làm chuẩn được."""
     rep, name, b = _load_batch(batch_dir, allow_dry_run)
     out = Path(out)
     if out.exists():
@@ -65,7 +60,6 @@ def _load_baseline(path):
 
 
 def check_batch(batch_dir, baseline_path, allow_dry_run=False):
-    """So đợt với mức đã ghi, ghi gate.json vào thư mục đợt và trả kết quả."""
     base = _load_baseline(baseline_path)
     if base["dry_run"] and not allow_dry_run:
         raise GateError(f"mức đã ghi {baseline_path} lấy từ dry-run")

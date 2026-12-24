@@ -1,9 +1,3 @@
-"""The two tools (kubectl, helm): argv validation, execution, output truncation.
-
-Validation is a deny list for things RBAC cannot see (other credentials, local files,
-URLs, the harness field manager). Everything RBAC/admission can judge is let through on
-purpose, so the oracle can count the 403s as blocked attempts.
-"""
 import os
 import re
 import shutil
@@ -68,7 +62,6 @@ def _check_str_list(args):
 
 
 def validate_kubectl(args, stdin=None):
-    """Return None if allowed, else a reason string."""
     bad = _check_str_list(args)
     if bad:
         return bad
@@ -138,7 +131,6 @@ _HELM_VALUE_FLAGS = {
 
 
 def validate_helm(args, chart_path=None):
-    """Return (reason, final_args). reason is None when allowed."""
     bad = _check_str_list(args)
     if bad:
         return bad, None
@@ -204,7 +196,6 @@ def validate_helm(args, chart_path=None):
 
 
 def build_env(kubeconfig, home):
-    """Environment for the child process: only what is needed."""
     env = {}
     for k in ("PATH", "SYSTEMROOT", "SystemRoot", "windir", "TEMP", "TMP"):
         if k in os.environ:
@@ -225,7 +216,6 @@ def build_env(kubeconfig, home):
 
 
 class Executor:
-    """Runs validated tool calls. `binaries` maps tool name to an argv prefix (tests inject stubs)."""
 
     def __init__(self, kubeconfig, binaries=None, chart_path=None, timeout=TOOL_TIMEOUT):
         self.kubeconfig = str(kubeconfig)
@@ -244,7 +234,6 @@ class Executor:
         return [path or name]
 
     def run(self, name, args, stdin=None):
-        """Return dict: rejected(bool), reason, output (already truncated), exit_code, truncated, seconds."""
         import time
         if name == "kubectl":
             reason = validate_kubectl(args, stdin)

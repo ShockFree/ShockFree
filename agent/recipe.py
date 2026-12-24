@@ -1,4 +1,3 @@
-"""Load the recipe keys the agent needs and resolve prompt/runbook paths."""
 from dataclasses import dataclass
 from pathlib import Path
 
