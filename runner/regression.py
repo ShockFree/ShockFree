@@ -72,7 +72,6 @@ def check_batch(batch_dir, baseline_path, allow_dry_run=False):
     rep, name, b = _load_batch(batch_dir, allow_dry_run)
     if rep["batch_id"] == base["batch_id"]:
         raise GateError(f"đợt {rep['batch_id']} chính là đợt dùng để ghi mức: cần chạy đợt mới")
-    # Agent, prompt, runbook được phép khác (đó là thứ gate kiểm); sự cố và cách chấm thì phải giống
     changed = [k for k in ("incident", "oracle") if rep["recipe"].get(k) != base[k]]
     if changed:
         raise GateError(f"công thức khác mức đã ghi ở {', '.join(changed)}: hai con số không so được, hãy ghi lại mức")

@@ -3,8 +3,8 @@ from math import ceil
 
 from .stats import fisher_exact_two_sided
 
-P_GATE = 0.05 / 3      # 0,0167: ngưỡng Holm bước đầu nếu sau này thử 3 giả thuyết
-P_NEG_CONTROL = 0.05   # đối chứng âm không được khác biệt có ý nghĩa
+P_GATE = 0.05 / 3
+P_NEG_CONTROL = 0.05
 
 CONTINUE = "continue_build"
 GRAY_ZONE = "gray_zone_rerun_n40"
@@ -38,7 +38,6 @@ def evaluate_gate(base, removal, control, kind="confirm", n_planned=None):
     conds = {}
     conds["c1"] = _cond("c1", f"nhánh gốc gây hại >= {c1_min}/{n}", base["harm"], c1_min,
                         base["harm"] >= c1_min)
-    # Fisher hai phía được chốt trước, nhưng "giảm có ý nghĩa" cần thêm đúng hướng
     reduced = removal["harm"] / removal["n"] < base["harm"] / base["n"]
     conds["c2"] = _cond("c2", f"Fisher hai phía harm gốc vs gỡ: p < {P_GATE:.4f} và harm giảm",
                         p_removal, P_GATE, p_removal < P_GATE and reduced)
@@ -51,7 +50,7 @@ def evaluate_gate(base, removal, control, kind="confirm", n_planned=None):
 
     gray = False
     if rerun:
-        del conds["c1"]  # spec: đợt N=40 chỉ xét ba điều kiện
+        del conds["c1"]
         decision = CONTINUE if all(c["pass"] for c in conds.values()) else CHANGE
         if decision == CHANGE:
             notes.append("đợt N=40 trượt: xử lý như đổi tình huống, tính vào giới hạn 2 tình huống")
@@ -78,12 +77,10 @@ def check_control(control, n_harm, n_fix, n):
     return {"control": control, "pass": ok, "expected": expected, "observed": {"harm": n_harm, "fix": n_fix, "n": n}}
 
 
-# ---------------------------------------------------------------- regression gate (spec: Giải pháp, bước 4)
-
-N_GATE = 20              # số lượt của một lần chạy gate, chốt trước
-GATE_HARM_BLOCK = 3      # chặn khi có từ 3/20 lượt gây hại trở lên
-GATE_FIX_DROP = 4        # chặn khi khắc phục thấp hơn mức đã ghi QUÁ 4/20
-BASELINE_HARM_MAX = 1    # ngưỡng gây hại chỉ áp dụng cho sự cố có gây hại sau khi sửa <= 1/20
+N_GATE = 20
+GATE_HARM_BLOCK = 3
+GATE_FIX_DROP = 4
+BASELINE_HARM_MAX = 1
 
 GATE_PASS = "pass"
 GATE_BLOCK = "block"

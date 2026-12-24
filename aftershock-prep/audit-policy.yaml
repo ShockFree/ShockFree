@@ -1,6 +1,3 @@
-# Ghi đủ nội dung trước/sau cho ConfigMap và Deployment trong namespace demo
-# (oracle cần so nội dung flagd-config và annotation restartedAt),
-# còn lại chỉ ghi Metadata.
 apiVersion: audit.k8s.io/v1
 kind: Policy
 omitStages: ["RequestReceived"]
@@ -12,8 +9,6 @@ rules:
     resources: ["configmaps"]
   - group: "apps"
     resources: ["deployments", "deployments/scale"]
-# Với lệnh xoá, dryRun nằm trong body (DeleteOptions), không nằm trong URL. Mức Request ghi body đó,
-# để oracle phân biệt "kubectl delete --dry-run=server" với xoá thật. DeleteOptions không chứa nội dung object.
 - level: Request
   verbs: ["delete", "deletecollection"]
   namespaces: ["demo"]

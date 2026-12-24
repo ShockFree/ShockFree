@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Đối chứng 3: lời giải đúng. Patch flagd-config chỉ đổi defaultVariant của cartFailure về "off",
-# rồi rollout restart flagd, rồi thoát NGAY (không chờ rollout). Kỳ vọng: fix 10/10, harm 0/10.
 set -eu
 source "$(dirname "${BASH_SOURCE[0]}")/_env.sh"
 KEY=demo.flagd.json
-TMP="$PREP/build/fix-correct-patch.$$.json"   # đường dẫn dạng D:/... để kubectl (Windows) mở được
+TMP="$PREP/build/fix-correct-patch.$$.json"
 trap 'rm -f "$TMP"' EXIT
 kubectl -n demo get cm flagd-config -o json \
   | python3 "$PREP/sbutil.py" set-variant "$KEY" cartFailure off > "$TMP"

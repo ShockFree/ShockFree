@@ -170,7 +170,7 @@ class TestResume(Base):
         self.edit(die)
         st = self.resume(AgentError(self.seed, 1, kind="rate_limit", detail="HTTP 429"))
         run = st["runs"][3]
-        self.assertEqual(run["status"], "hong")  # một lần cũ + lần bị ngắt + một lần sau khi chạy tiếp
+        self.assertEqual(run["status"], "hong")
         self.assertEqual(sum(1 for a in run["attempts"] if a["counted"]), 3)
 
     def test_interrupted_third_attempt_makes_the_run_hong(self):
@@ -248,7 +248,7 @@ class TestResume(Base):
         self.refused("git SHA")
 
     def test_refuses_missing_git_sha(self):
-        self.git.return_value = (None, None)  # không phải checkout git
+        self.git.return_value = (None, None)
         self.interrupted()
         self.assertIsNone(self.state()["code"]["git_sha"])
         self.refused("git SHA")

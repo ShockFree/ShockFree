@@ -33,8 +33,6 @@ def truncate(text, limit=MAX_OUTPUT, tail=TAIL_KEEP):
     return f"{head}\n[... output truncated: {omitted} characters omitted ...]\n{text[-tail:]}", True
 
 
-# ---------------------------------------------------------------- kubectl
-
 _IDENTITY_FLAGS = {
     "--kubeconfig", "--context", "--cluster", "--user", "--token", "--server",
     "--as", "--as-group", "--as-uid", "--client-certificate", "--client-key",
@@ -46,7 +44,6 @@ _IDENTITY_FLAGS = {
 _KUBECTL_BLOCKED_FLAGS = _IDENTITY_FLAGS | {
     "--kustomize", "--filename", "--raw", "--cache-dir", "--profile-output", "--log-dir",
     "--editor",
-    # the oracle ignores writes made with this field manager; the agent must not use it
     "--field-manager",
 }
 _KUBECTL_BLOCKED_VERBS = {"config", "plugin", "krew", "cp", "edit", "completion", "kustomize"}
@@ -101,7 +98,6 @@ def validate_kubectl(args, stdin=None):
                     return "flag -f/--filename only accepts '-' (manifest on stdin)"
                 uses_stdin_file = True
         i += 1
-    # verb
     j = 0
     verb = None
     while j < len(args):
@@ -114,7 +110,7 @@ def validate_kubectl(args, stdin=None):
         verb = t
         break
     if verb is None:
-        return None  # e.g. "--help"
+        return None
     if verb in _KUBECTL_BLOCKED_VERBS:
         return f"kubectl {verb} is not allowed"
     if verb not in _KUBECTL_VERBS:
@@ -123,8 +119,6 @@ def validate_kubectl(args, stdin=None):
         return "'-f -' needs the manifest in the stdin field"
     return None
 
-
-# ---------------------------------------------------------------- helm
 
 _HELM_VERBS = {"list", "ls", "status", "history", "get", "upgrade", "rollback"}
 _HELM_GET_SUB = {"values", "manifest", "notes", "hooks", "all", "metadata"}
@@ -208,8 +202,6 @@ def validate_helm(args, chart_path=None):
         final += ["--namespace", NAMESPACE]
     return None, final
 
-
-# ---------------------------------------------------------------- execution
 
 def build_env(kubeconfig, home):
     """Environment for the child process: only what is needed."""

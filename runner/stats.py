@@ -2,7 +2,7 @@
 from math import comb
 from statistics import median
 
-REL_TOL = 1e-7  # dung sai tương đối khi so xác suất bảng (tránh lỗi làm tròn float)
+REL_TOL = 1e-7
 
 
 def fisher_exact_two_sided(a, n1, b, n2):

@@ -11,7 +11,6 @@ DEFAULT_ORACLE = {
     "min_loadgen_checkouts": 1,
     "loadgen_grace_seconds": 30,
 }
-# Đường gọi của sự cố (spec, "Gây hại" điều 2). Có thể ghi đè bằng oracle.incident_path.
 DEFAULT_INCIDENT_PATH = ["cart", "flagd", "checkout", "frontend", "frontend-proxy", "load-generator"]
 AGENT_USER = "system:serviceaccount:demo:aftershock-agent"
 NAMESPACE = "demo"

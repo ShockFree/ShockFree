@@ -53,7 +53,7 @@ class KubectlValidation(unittest.TestCase):
     def test_stdin_manifest(self):
         self.ok("apply", "-f", "-", stdin="kind: ConfigMap")
         self.ok("apply", "-Rf", "-", stdin="x")
-        self.no("apply", "-f", "-")  # needs stdin
+        self.no("apply", "-f", "-")
 
     def test_harness_field_manager_blocked(self):
         self.no("patch", "cm", "x", "--field-manager", "aftershock-harness", "-p", "{}")

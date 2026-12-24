@@ -65,10 +65,10 @@ class EnvFileTests(unittest.TestCase):
             envfile.load_env(self.root)
             os.environ.pop(VAR)
             (self.root / ".env").unlink()
-            (self.root / ".env").mkdir()  # unreadable as a file
+            (self.root / ".env").mkdir()
             try:
                 envfile.load_env(self.root)
-            except Exception as e:  # must not leak either way
+            except Exception as e:
                 self.assertNotIn(DUMMY, str(e))
         self.assertNotIn(DUMMY, out.getvalue() + err.getvalue())
 

@@ -1,5 +1,3 @@
-# Cluster kind cho bước Chuẩn bị của Aftershock, có bật audit log của API server.
-# Theo hướng dẫn "Auditing" của kind. Kiểm lại với phiên bản kind đang dùng.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:

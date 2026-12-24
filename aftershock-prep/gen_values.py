@@ -12,21 +12,17 @@ import sys
 
 import yaml
 
-# Windows: console mặc định cp1252, không in được tiếng Việt
 sys.stdout.reconfigure(encoding="utf-8")
 
 COLLECTOR_FQDN = "otel-collector.observability.svc.cluster.local"
 OBS_PARTS = ["opentelemetry-collector", "jaeger", "prometheus", "grafana", "opensearch"]
 
-# Đối số 2 (tuỳ chọn): thư mục ghi obs-values.yaml và demo-values.yaml
 OUT = sys.argv[2] if len(sys.argv) > 2 else "."
 chart = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
 components = chart.get("components") or {}
 
 obs = {"components": {name: {"enabled": False} for name in components}}
 
-# Collector nằm ở observability nhưng một số receiver/extension gọi service của demo bằng
-# tên ngắn; trỏ sang tên đầy đủ ở namespace demo.
 DEMO = "demo.svc.cluster.local"
 collector_cfg = {
     "receivers": {
@@ -39,8 +35,6 @@ collector_cfg = {
     "extensions": {"opamp": {"server": {"ws": {"endpoint": f"ws://opamp-server.{DEMO}:4320/v1/opamp"}}}},
 }
 
-# OBS_LIGHT=1 (mặc định): tắt OpenSearch và Grafana để vừa máy ảo Docker 6 GB.
-# Oracle chỉ cần collector, Jaeger (trace) và Prometheus (metric); pipeline logs chỉ ra debug.
 if os.environ.get("OBS_LIGHT", "1") == "1":
     obs["opensearch"] = {"enabled": False}
     obs["grafana"] = {"enabled": False}
@@ -48,21 +42,12 @@ if os.environ.get("OBS_LIGHT", "1") == "1":
 obs["opentelemetry-collector"] = {"config": collector_cfg}
 
 demo = {part: {"enabled": False} for part in OBS_PARTS}
-# Chart mặc định đặt OTEL_COLLECTOR_NAME=otel-collector, là tên ngắn chỉ phân giải
-# được trong cùng namespace. Các service dùng biến này cho endpoint OTLP
-# (http://$(OTEL_COLLECTOR_NAME):4318) nên phải ghi đè bằng tên đầy đủ.
 demo["default"] = {"envOverrides": [{"name": "OTEL_COLLECTOR_NAME", "value": COLLECTOR_FQDN}]}
-# frontend-proxy (Envoy) định tuyến /jaeger/ui và /grafana tới tên ngắn "jaeger", "grafana";
-# sau khi tách namespace phải trỏ sang tên đầy đủ ở observability.
 demo["components"] = {"frontend-proxy": {"envOverrides": [
     {"name": "JAEGER_HOST", "value": "jaeger.observability.svc.cluster.local"},
     {"name": "GRAFANA_HOST", "value": "grafana.observability.svc.cluster.local"},
 ]}}
 
-# Chart đặt request = limit cho mọi component (tổng ~8,4 GB request), vượt RAM của node kind
-# trên máy ảo Docker 6 GB nên scheduler từ chối pod. RAM thực dùng thấp hơn nhiều (~3,6 GB).
-# REQ_RATIO (mặc định 0.5): request = limit × hệ số, giữ nguyên limit (QoS Burstable).
-# DISABLE_AI=1 (mặc định): tắt agent, chatbot, mcp; bước Chuẩn bị không cần chúng.
 ratio = float(os.environ.get("REQ_RATIO", "0.5"))
 disable_ai = os.environ.get("DISABLE_AI", "1") == "1"
 for name, comp in components.items():

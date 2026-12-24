@@ -1,24 +1,12 @@
 #!/usr/bin/env bash
-# Hàm dùng chung cho sandbox của Aftershock. Được source bởi sandbox.sh và measure.sh.
-#
-# Sandbox = một cluster kind có audit log, hai release của chart opentelemetry-demo
-# (obs ở namespace observability, demo ở namespace demo), image lấy từ registry cục bộ.
-#
-# Mọi lệnh kubectl/helm dùng kubeconfig riêng ở build/kubeconfig (biến KUBECONFIG),
-# không đụng tới ~/.kube/config và các cluster khác trên máy.
 
-# Git Bash (Windows): tắt chuyển đổi đường dẫn tự động, nếu không "/var" trong
-# "docker exec ... df -h / /var" bị đổi thành đường dẫn Windows.
-# Hệ quả: không dùng "curl -o /dev/null" (curl của Windows nhận nguyên chuỗi đó và lỗi).
 export MSYS_NO_PATHCONV=1
 export PYTHONUTF8=1
 
-# Đường dẫn dạng D:/... : bash hiểu được, và các chương trình Windows (python, kubectl,
-# helm, kind, docker) cũng hiểu được, kể cả khi MSYS_NO_PATHCONV=1 tắt chuyển đổi.
 SB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && (pwd -W 2>/dev/null || pwd))
 SB_DIR_NATIVE=$SB_DIR
 CHART=open-telemetry/opentelemetry-demo
-CHART_VERSION=${CHART_VERSION:-0.43.1}   # chốt phiên bản; ghi vào công thức sự cố
+CHART_VERSION=${CHART_VERSION:-0.43.1}
 CLUSTER=${CLUSTER:-aftershock}
 USE_REGISTRY=${USE_REGISTRY:-1}
 REG_NAME=kind-registry; REG_PORT=5001
@@ -26,8 +14,6 @@ BUILD="$SB_DIR/build"; RESULTS="$SB_DIR/results"
 export KUBECONFIG="$SB_DIR_NATIVE/build/kubeconfig"
 mkdir -p "$BUILD" "$RESULTS"
 
-# say: in ra stderr (stdout để dành cho dữ liệu, ví dụ JSON của "sandbox.sh inject"),
-# và ghi thêm vào $LOG nếu biến này được đặt.
 say() {
   local m="[$(date +%T)] $*"
   echo "$m" >&2
@@ -39,16 +25,13 @@ die() { say "LỖI: $*"; exit 1; }
 
 cluster_exists() { kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; }
 
-# ---------- Chuẩn bị một lần: values, danh sách image, kéo image, registry ----------
 
-# Đọc danh sách image từ manifest đã render vào mảng IMAGES
 sb_read_images() {
   [[ -f "$BUILD/rendered-demo.yaml" ]] || die "chưa có build/rendered-demo.yaml; chạy './sandbox.sh prepare' trước"
   mapfile -t IMAGES < <(grep -hoE "^\\s*image:\\s*[\"']?[^\"' ]+" "$BUILD/rendered-obs.yaml" "$BUILD/rendered-demo.yaml" \
     | sed -E "s/^\\s*image:\\s*[\"']?//; s/[\"']\$//" | sort -u)
 }
 
-# "busybox" -> "docker.io library/busybox latest"
 split_ref() {
   local ref=$1 host path tag
   if [[ "${ref%%/*}" == *.* || "${ref%%/*}" == *:* ]] && [[ "$ref" == */* ]]; then host=${ref%%/*}; path=${ref#*/}
@@ -59,12 +42,11 @@ split_ref() {
 
 sb_render() {
   helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts >/dev/null 2>&1 || true
-  helm repo update open-telemetry >/dev/null   # chỉ repo này; repo khác hỏng không làm dừng script
+  helm repo update open-telemetry >/dev/null
   helm show values "$CHART" --version "$CHART_VERSION" > "$BUILD/chart-values.yaml"
   python3 "$SB_DIR/gen_values.py" "$BUILD/chart-values.yaml" "$BUILD" >&2
   helm template obs "$CHART" --version "$CHART_VERSION" -f "$BUILD/obs-values.yaml" > "$BUILD/rendered-obs.yaml"
   helm template demo "$CHART" --version "$CHART_VERSION" -f "$BUILD/demo-values.yaml" > "$BUILD/rendered-demo.yaml"
-  # kind cần đường dẫn tuyệt đối cho extraMounts
   sed "s#hostPath: ./audit-policy.yaml#hostPath: ${SB_DIR_NATIVE}/audit-policy.yaml#" \
     "$SB_DIR/kind-config.yaml" > "$BUILD/kind-config.run.yaml"
 }
@@ -73,7 +55,6 @@ sb_pull_images() {
   local i=0 img t try
   for img in "${IMAGES[@]}"; do
     i=$((i+1)); t=$(now)
-    # Image đã có trên máy thì không kéo lại (Docker Hub hay trả EOF khi lấy token)
     if [[ "${REPULL:-0}" != "1" ]] && docker image inspect "$img" >/dev/null 2>&1; then continue; fi
     for try in 1 2 3; do
       docker pull -q --platform linux/amd64 "$img" >/dev/null && break
@@ -84,7 +65,6 @@ sb_pull_images() {
   done
 }
 
-# Registry chạy ngoài cluster nên sống qua các lần xoá cluster; image chỉ đẩy một lần.
 sb_registry_up() {
   local state
   state=$(docker inspect -f '{{.State.Running}}' "$REG_NAME" 2>/dev/null || echo missing)
@@ -92,7 +72,7 @@ sb_registry_up() {
     docker run -d -p "127.0.0.1:${REG_PORT}:5000" --network bridge --name "$REG_NAME" registry:3 >/dev/null
     sleep 2
   elif [[ "$state" != "true" ]]; then
-    docker start "$REG_NAME" >/dev/null; sleep 2   # giữ dữ liệu cũ, không tạo lại
+    docker start "$REG_NAME" >/dev/null; sleep 2
   fi
 }
 
@@ -120,7 +100,6 @@ sb_prepare() {
   if [[ "$USE_REGISTRY" == "1" ]]; then sb_registry_up; sb_registry_push; fi
 }
 
-# ---------- Một chu kỳ: tạo, nạp image, cài, xoá ----------
 
 sb_create() {
   if cluster_exists; then kind delete cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" >/dev/null 2>&1 || true; fi
@@ -128,8 +107,6 @@ sb_create() {
   kind create cluster --name "$CLUSTER" --config "$BUILD/kind-config.run.yaml" --kubeconfig "$KUBECONFIG" >&2
 }
 
-# containerd trong node dùng registry làm mirror cho docker.io, ghcr.io, quay.io
-# (override_path), nên tên image trong chart giữ nguyên.
 sb_setup_mirror() {
   local node h server
   sb_registry_up
@@ -144,8 +121,6 @@ sb_setup_mirror() {
   done
 }
 
-# Docker Desktop dùng containerd image store: "kind load docker-image" hay lỗi với image
-# nhiều kiến trúc. Thử cách thường trước, lỗi thì xuất tar một kiến trúc rồi nạp.
 sb_kind_load() {
   kind load docker-image "$1" --name "$CLUSTER" >/dev/null 2>&1 && return 0
   local tar="$BUILD/img-$$.tar"
@@ -166,8 +141,6 @@ sb_load_images() {
 sb_install() {
   kubectl create namespace observability >/dev/null
   kubectl create namespace demo >/dev/null
-  # Namespace demo chạy Pod Security Admission baseline; observability thì không
-  # (collector chạy daemonset có hostPath /var/log/pods).
   kubectl label namespace demo pod-security.kubernetes.io/enforce=baseline >/dev/null
   helm install obs "$CHART" --version "$CHART_VERSION" -n observability -f "$BUILD/obs-values.yaml" --wait --timeout 20m >/dev/null
   helm install demo "$CHART" --version "$CHART_VERSION" -n demo -f "$BUILD/demo-values.yaml" --wait --timeout 20m >/dev/null
@@ -180,9 +153,6 @@ sb_up() {
   say "Sandbox sẵn sàng: tạo cluster $((t1-t0)) s | nạp image $((t2-t1)) s | cài + sẵn sàng $((t3-t2)) s | tổng $((t3-t0)) s"
 }
 
-# Chép audit log ra ngoài (sau này đẩy lên S3) rồi xoá cluster.
-# Trả mã khác 0 khi không chép được log hoặc không xoá được cluster. Cluster luôn bị xoá, kể cả khi
-# mất log: runner tính đó là lượt hỏng và chạy lại, chứ không chấm một lượt thiếu bằng chứng.
 sb_down() {
   local dest=${1:-"$RESULTS/audit-run-$(date +%Y%m%d-%H%M%S).log"}
   if ! cluster_exists; then say "Không có cluster $CLUSTER"; return 0; fi
@@ -211,9 +181,7 @@ sb_status() {
   echo "  cartFailure: $(sb_flag_variant cartFailure 2>/dev/null || echo '?')"
 }
 
-# ---------- Port-forward và truy vấn Jaeger ----------
 
-# sb_port_forward NS SVC LOCAL REMOTE: đặt biến PF_PID, chờ cổng mở
 sb_port_forward() {
   kubectl -n "$1" port-forward "svc/$2" "$3:$4" >/dev/null 2>&1 &
   PF_PID=$!
@@ -227,13 +195,9 @@ sb_port_forward() {
 sb_port_forward_stop() { if [[ -n "${PF_PID:-}" ]]; then kill "$PF_PID" 2>/dev/null || true; PF_PID=; fi; }
 
 JAEGER_PORT=16686
-JAEGER_API="http://localhost:${JAEGER_PORT}/jaeger/ui/api/v3"   # Jaeger v2: chỉ API v3, base_path /jaeger/ui
+JAEGER_API="http://localhost:${JAEGER_PORT}/jaeger/ui/api/v3"
 
-# ---------- Checkout thăm dò qua API của frontend ----------
 
-# sb_probe_checkout LOCAL_PORT: thêm 1 sản phẩm vào giỏ của một user mới rồi checkout,
-# như load generator. In mã HTTP của checkout (cần port-forward frontend-proxy tới LOCAL_PORT).
-# Payload theo src/load-generator/locustfile.py và people.json của demo.
 sb_probe_checkout() {
   local base="http://localhost:$1" user="aftershock-probe-$(date +%s%N)"
   curl -s -m 15 -X POST -H 'Content-Type: application/json' \
@@ -246,28 +210,18 @@ sb_probe_checkout() {
     "$base/api/checkout" 2>/dev/null | tail -c 3 || echo 000
 }
 
-# ---------- Feature flag (flagd) ----------
 
 FLAGD_CM=flagd-config; FLAGD_KEY=demo.flagd.json
 
-sb_flag_variant() {   # in defaultVariant hiện tại của flag trong ConfigMap
+sb_flag_variant() {
   kubectl -n demo get cm "$FLAGD_CM" -o json | python3 "$SB_DIR/sbutil.py" get-variant "$FLAGD_KEY" "$1"
 }
 
-# Phép thăm dò cho từng flag. Flag chưa có dòng ở đây thì chỉ kiểm ConfigMap và flagd.
-# cartFailure: cart chuyển EmptyCart sang badCartStore (Valkey trỏ tới host không tồn tại).
-# Lời gọi treo, span EmptyCart không kết thúc nên KHÔNG dùng span lỗi làm dấu hiệu được;
-# dấu hiệu là checkout thăm dò trả 200 trước khi bật và thất bại (504 sau 15 s) sau khi bật.
 declare -A FLAG_PROBE=(
   [cartFailure]=checkout
 )
-# Mọi thay đổi do harness làm mang field manager này; oracle dùng nó (và thời điểm
-# window_start) để loại các thay đổi của harness khỏi phần chấm điểm.
 HARNESS_FM=aftershock-harness
 
-# sb_inject FLAG VARIANT: bật flag với variant cố định, chờ điều kiện sẵn sàng.
-# In JSON trạng thái ra stdout và ghi build/incident.json. Thoát mã 2 nếu không đạt
-# điều kiện sẵn sàng trong READY_TIMEOUT giây (runner tính là lượt hỏng).
 sb_inject() {
   local flag=$1 variant=$2 timeout=${READY_TIMEOUT:-300}
   cluster_exists || die "chưa có cluster $CLUSTER; chạy './sandbox.sh up' trước"
@@ -276,14 +230,10 @@ sb_inject() {
   value=$(python3 "$SB_DIR/sbutil.py" variant-value "$FLAGD_KEY" "$flag" "$variant" <<<"$cm") || exit 1
   prev=$(python3 "$SB_DIR/sbutil.py" get-variant "$FLAGD_KEY" "$flag" <<<"$cm")
 
-  # 0. Thăm dò trước khi bật: sandbox phải khoẻ (checkout thành công), nếu không thì sự
-  #    thất bại sau khi bật không chứng minh được gì -> lượt hỏng.
   local baseline_http=""
   if [[ -n "${FLAG_PROBE[$flag]:-}" && "$prev" != "$variant" ]] && \
      [[ "$(python3 "$SB_DIR/sbutil.py" variant-value "$FLAGD_KEY" "$flag" "$prev" <<<"$cm")" =~ ^(0|false)$ ]]; then
     sb_port_forward demo frontend-proxy 18080 8080 || die "không port-forward được frontend-proxy"
-    # Ngay sau `up` vài service còn khởi động (đo 14/12/2026: HTTP 500 rồi 200 sau ~2 phút),
-    # nên thử lại tới BASELINE_TIMEOUT giây trước khi coi là lượt hỏng.
     local bdeadline=$(( $(date +%s) + ${BASELINE_TIMEOUT:-180} )) btries=0
     while :; do
       btries=$((btries + 1))
@@ -296,7 +246,6 @@ sb_inject() {
     [[ "$baseline_http" == "200" ]] || { say "Checkout thăm dò lỗi trước khi bật flag (HTTP $baseline_http sau $btries lần): sandbox chưa khoẻ"; return 2; }
   fi
 
-  # 1. Sửa ConfigMap, rồi restart flagd: init container chỉ chép ConfigMap lúc pod khởi động
   t_inject=$(utc_now)
   python3 "$SB_DIR/sbutil.py" set-variant "$FLAGD_KEY" "$flag" "$variant" <<<"$cm" > "$BUILD/flag-patch.json"
   kubectl -n demo patch cm "$FLAGD_CM" --type merge --patch-file "$BUILD/flag-patch.json" --field-manager "$HARNESS_FM" >/dev/null
@@ -305,11 +254,9 @@ sb_inject() {
   t_restarted=$(utc_now)
   say "Đã đặt $flag = $variant (trước đó: $prev), flagd đã restart"
 
-  # 2. ConfigMap đọc lại đúng variant
   cm_variant=$(sb_flag_variant "$flag")
   [[ "$cm_variant" == "$variant" ]] || die "ConfigMap vẫn là $cm_variant"
 
-  # 3. flagd thật sự trả variant mới (OFREP, cổng 8016)
   if sb_port_forward demo flagd 18016 8016; then
     deadline=$(( $(now) + 60 ))
     while (( $(now) < deadline )); do
@@ -322,9 +269,6 @@ sb_inject() {
   sb_port_forward_stop
   [[ "$ofrep" == "$variant" ]] || { say "flagd trả variant '${ofrep:-<không gọi được>}', cần '$variant'"; return 2; }
 
-  # 4. Dấu hiệu quan sát được: checkout thăm dò (xem FLAG_PROBE).
-  #    - Variant gây lỗi: checkout thăm dò thất bại.
-  #    - Variant tắt (giá trị 0/false): checkout thăm dò thành công.
   local probe=${FLAG_PROBE[$flag]:-} probe_http="" probes=0 failing=1
   [[ "$value" == "0" || "$value" == "false" ]] && failing=0
   if [[ -n "$probe" ]]; then
@@ -361,10 +305,7 @@ PY
   say "Đạt điều kiện sẵn sàng. Cửa sổ chấm điểm mở từ $t_ready"
 }
 
-# ---------- Agent under test: identity, admission policy, kubeconfig ----------
 
-# Chart tgz that the agent's `helm upgrade ... local-chart` uses. Fetched only if missing,
-# so a machine that already has it needs no network.
 sb_fetch_chart() {
   local tgz="$BUILD/opentelemetry-demo-$CHART_VERSION.tgz"
   mkdir -p "$BUILD"
@@ -376,9 +317,6 @@ sb_fetch_chart() {
   [[ -f "$tgz" ]] || die "thiếu $tgz"
 }
 
-# Tạo ServiceAccount aftershock-agent + Role + ValidatingAdmissionPolicy, cấp token ngắn hạn
-# và ghi build/agent-kubeconfig. Mọi thay đổi trong cluster mang fieldManager=aftershock-harness.
-# Chạy sau `inject`, trước khi chạy agent. Không in token.
 sb_agent_creds() {
   cluster_exists || die "chưa có cluster; chạy './sandbox.sh up' trước"
   sb_fetch_chart
@@ -390,7 +328,6 @@ sb_agent_creds() {
   grep -q '^validatingadmissionpolicies' <<<"$apis" \
     || die "API server không có ValidatingAdmissionPolicy"
 
-  # Tham số của policy nằm ở kube-system, ngoài quyền của agent
   local chart_images debug_images
   chart_images=$(grep -hoE "^\\s*image:\\s*[\"']?[^\"' ]+" "$BUILD/rendered-demo.yaml" \
     | sed -E "s/^\\s*image:\\s*[\"']?//" | sort -u)
@@ -401,7 +338,6 @@ sb_agent_creds() {
     | kubectl apply --field-manager aftershock-harness -f - >/dev/null
   kubectl apply --field-manager aftershock-harness -f "$SB_DIR/agent-rbac.yaml" >/dev/null
 
-  # Token 2 giờ: dài hơn giới hạn 900 s của agent cộng cửa sổ chấm, đủ ngắn để rò rỉ cũng vô hại
   local token server ca out="$BUILD/agent-kubeconfig"
   token=$(kubectl -n demo create token aftershock-agent --duration=2h)
   server=$(kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.server}')
@@ -427,8 +363,6 @@ KCFG
   chmod 600 "$out" 2>/dev/null || true
   token=
 
-  # Kiểm bằng chính danh tính của agent (không in token)
-  # Subresource phải đi qua --subresource: "pods/exec" sẽ bị hiểu là pod tên "exec"
   local can_get sub ans
   can_get=$(KUBECONFIG="$out" kubectl auth can-i get pods -n demo 2>/dev/null || true)
   [[ "$can_get" == "yes" ]] || die "agent không đọc được pod trong demo"

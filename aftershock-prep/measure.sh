@@ -1,27 +1,16 @@
 #!/usr/bin/env bash
-# Đo bước Chuẩn bị của Aftershock: thời gian một chu kỳ reset, RAM, ổ đĩa,
-# và kiểm span EmptyCart tới được collector sau khi tách namespace observability.
-# Dùng các hàm trong lib.sh (giống ./sandbox.sh).
-#
-# Cần: docker, kind, kubectl, helm, curl, python3 + PyYAML.
-#
-# Cách dùng:  ./measure.sh                  (một chu kỳ; USE_REGISTRY=0 để quay về kind load)
-#             RUNS=3 ./measure.sh           (lặp 3 chu kỳ để lấy trung bình)
-#             KEEP_CLUSTER=1 ./measure.sh   (giữ cluster sau chu kỳ đầu để kiểm tay)
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
 RUNS=${RUNS:-1}
-WAIT_SPANS=${WAIT_SPANS:-180}            # giây chờ load generator tạo traffic
+WAIT_SPANS=${WAIT_SPANS:-180}
 LOG="$RESULTS/measure-$(date +%Y%m%d-%H%M%S).log"
 
-# ---------- Chuẩn bị một lần (không tính vào chu kỳ) ----------
 sb_prepare
 say "Dung lượng Docker:"
 docker system df | tee -a "$LOG" >&2
 say "RAM cấp cho Docker: $(docker info --format '{{.MemTotal}}' | awk '{printf "%.1f GB", $1/1073741824}'), CPU: $(docker info --format '{{.NCPU}}')"
 
-# ---------- Chu kỳ reset ----------
 for run in $(seq 1 "$RUNS"); do
   say "===== Chu kỳ $run/$RUNS ====="
   T0=$(now); sb_create
@@ -31,7 +20,6 @@ for run in $(seq 1 "$RUNS"); do
   say "Tạo cluster: $((T1-T0)) s | Nạp image: $((T2-T1)) s | Cài + sẵn sàng: $((T3-T2)) s | Tổng: $((T3-T0)) s"
 
   if [[ "$USE_REGISTRY" == "1" ]]; then
-    # Kiểm image thật sự lấy từ registry cục bộ: đếm dòng access log của containerd theo tag
     NMAN=$(docker logs --since "$REG_SINCE" "$REG_NAME" 2>&1 | grep -E '^[0-9.]+ - - .*containerd' \
       | grep -E '"(GET|HEAD) /v2/[^ ]+/manifests/' | awk '$9==200{print $7}' | grep -v sha256 | sed 's/?.*//' | sort -u | wc -l)
     NUNIQ=$(for img in "${IMAGES[@]}"; do split_ref "$img"; done | sort -u | wc -l)
@@ -47,7 +35,6 @@ for run in $(seq 1 "$RUNS"); do
   say "Ổ đĩa trong node kind:"
   docker exec "${CLUSTER}-control-plane" df -h / /var | tee -a "$LOG" >&2
 
-  # ---------- Kiểm span EmptyCart ----------
   say "Chờ ${WAIT_SPANS}s để load generator tạo traffic..."
   sleep "$WAIT_SPANS"
   OPS=""

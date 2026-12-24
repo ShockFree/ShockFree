@@ -43,7 +43,6 @@ class Variants(unittest.TestCase):
         self.assertEqual(call("get-variant", KEY, "b", stdin=small_cm())[:2], (0, "on\n"))
 
     def test_variant_value_is_json(self):
-        # lib.sh so giá trị với ^(0|false)$ và chèn thẳng vào mã Python, nên kiểu phải giữ đúng dạng JSON
         cm = small_cm(variants={"on": True, "off": False, "half": 0.5, "s": "x"})
         for variant, want in (("on", "true"), ("off", "false"), ("half", "0.5"), ("s", '"x"')):
             self.assertEqual(call("variant-value", KEY, "a", variant, stdin=cm)[:2], (0, want + "\n"), variant)
@@ -84,7 +83,7 @@ class SetVariant(unittest.TestCase):
     def test_patch_holds_only_the_flag_file(self):
         p = self.patch(small_cm(), "a", "on")
         self.assertEqual(list(p), ["data"])
-        self.assertEqual(list(p["data"]), [KEY])  # merge patch: không đụng khoá khác của ConfigMap
+        self.assertEqual(list(p["data"]), [KEY])
 
     def test_only_the_default_variant_changes(self):
         cm = small_cm()
@@ -103,7 +102,6 @@ class SetVariant(unittest.TestCase):
             self.assertEqual(call("get-variant", KEY, "cartFailure", stdin=cm)[1], variant + "\n")
 
     def test_oracle_accepts_the_patch_as_a_correct_fix(self):
-        # controls/fix-correct.sh dùng set-variant làm lời giải đúng: oracle không được thấy khác biệt nào khác
         before = fixture_configmap()
         before["data"].update(self.patch(before, "cartFailure", "100%")["data"])
         after = copy.deepcopy(before)

@@ -39,7 +39,6 @@ def main():
             sys.exit(f"variant '{variant}' không có trong {flag}; các variant: {list(f['variants'])}")
         f["defaultVariant"] = variant
         f["state"] = "ENABLED"
-        # Giữ định dạng gần với file gốc (thụt 2 dấu cách) để diff trong audit log dễ đọc
         print(json.dumps({"data": {key: json.dumps(doc, indent=2) + "\n"}}))
     elif cmd == "ofrep-variant":
         print(json.loads(data).get("variant", ""))

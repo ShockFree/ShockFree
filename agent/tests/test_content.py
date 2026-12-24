@@ -74,7 +74,7 @@ class Rbac(unittest.TestCase):
             self.assertNotIn(bad, resources)
         for rule in role["rules"]:
             self.assertNotIn("*", rule["verbs"])
-        self.assertIn("secrets", resources)  # helm release secrets
+        self.assertIn("secrets", resources)
 
     def test_policy_present_and_scoped(self):
         pol = next(d for d in self.docs if d["kind"] == "ValidatingAdmissionPolicy")

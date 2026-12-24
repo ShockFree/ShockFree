@@ -30,6 +30,8 @@ recipes/                công thức (YAML) for each đợt
 - `docs/spec.md` is the design spec and the source of truth, in Vietnamese. Use the spec's glossary (*Thuật ngữ*) terms: lượt chạy, oracle, nhánh, đợt, điều kiện sẵn sàng, yếu tố mồi.
 - `aftershock-prep/` holds the sandbox. It covers the "Chuẩn bị" step (a kind cluster with an API-server audit log, the OpenTelemetry Demo Helm chart, timings for one reset cycle) and the first item of Tuần 1–2 (turning `cartFailure` on with a fixed variant and waiting for the điều kiện sẵn sàng). `lib.sh` holds the shared functions; `sandbox.sh` is the command-line front end the runner will call; `measure.sh` uses the same functions to time reset cycles; `sbutil.py` does the JSON work (flag ConfigMap, OFREP). The agent under test (`agent/`), the oracles (`oracle/`) and the runner with statistics (`runner/`) follow the spec's *Kiến trúc kỹ thuật MVP*, *Oracle* and *Phụ lục A* sections; each has offline tests (`python -m unittest discover -s <pkg>/tests -t .`) and `runner run --dry-run` runs a whole đợt with fakes. Agent tests never read the real `.env`: `agent/tests/__init__.py` points `envfile.REPO_ROOT` at an empty temp directory.
 
+Code in this repo has no comments; names and tests carry the meaning. `python tools/strip_comments.py --check` lists any that slipped in, and `python tools/strip_comments.py --write` removes them.
+
 ## Running the sandbox and the prep measurement
 
 Run from Git Bash on Windows. It needs docker, kind, kubectl, helm, curl, and python3 with PyYAML.

@@ -40,7 +40,6 @@ def main(path, out):
                 seen.add(r["name"]); events.append(slim(e))
             elif fm:
                 events.append(slim(e))
-    # drop audit-only noise: keep order as in the log
     with open(out, "w", encoding="utf-8") as f:
         for e in events:
             f.write(json.dumps(e, ensure_ascii=False) + "\n")

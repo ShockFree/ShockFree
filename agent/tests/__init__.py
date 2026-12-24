@@ -10,7 +10,7 @@ import tempfile
 
 from agent import envfile
 
-REAL_REPO_ROOT = _real_root = envfile.REPO_ROOT  # for tests that check the production default
+REAL_REPO_ROOT = _real_root = envfile.REPO_ROOT
 _empty_root = Path(tempfile.mkdtemp(prefix="aftershock-agent-tests-"))
 envfile.REPO_ROOT = _empty_root
 

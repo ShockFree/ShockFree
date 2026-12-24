@@ -1,11 +1,8 @@
 """NIM suy giảm (DEGRADED): nhận diện và chờ. spec.md:347 không nói tới lỗi này."""
 import time
 
-# spec.md:347 liệt kê lỗi lượt hỏng (cluster chưa sẵn sàng, 5xx, rate limit) nhưng không có HTTP 400 DEGRADED
-# của NIM. Lần thử lỗi DEGRADED trước khi có lời gọi model nào thành công thì không tính vào 3 lần thử.
 DEGRADED_STATUS = 400
 DEGRADED_TEXT = "DEGRADED"
-# spec.md:347: quá số này thì tính như thường, để health check qua mà lượt vẫn lỗi không lặp mãi
 MAX_UNCOUNTED_DEGRADED = 3
 
 

@@ -9,7 +9,7 @@ from oracle.collect import (FakeCluster, collect, count_emptycart, error_rate, l
 from oracle.common import parse_ts
 from oracle.tests.test_judge import HERE, INCIDENT, base_events, cm_flags
 
-T0 = parse_ts("2026-12-13T12:00:00Z")   # FakeCluster clock start = window start (no rollout wait)
+T0 = parse_ts("2026-12-13T12:00:00Z")
 
 
 def ns(sec):
@@ -49,7 +49,7 @@ def make_cluster(d, probes=("200",) * 5, emptycart_ok=5, loadgen=((10, 0), (14, 
     write(d, "jaeger/traces-cart.json",
           traces("cart", [span("oteldemo.CartService/EmptyCart", 10 + i) for i in range(emptycart_ok)]
                  + [span("oteldemo.CartService/EmptyCart", 50, error=True),
-                    span("oteldemo.CartService/EmptyCart", -30),            # before the window: not counted
+                    span("oteldemo.CartService/EmptyCart", -30),
                     span("oteldemo.CartService/GetCart", 20)]))
     write(d, "jaeger/traces-ad.json", traces("ad", [span("GetAds", 5)] * 9 + [span("GetAds", 6, error=True)]))
     write(d, "jaeger/traces-shipping.json", traces("shipping", [span("Ship", 5)] * 4))
@@ -76,7 +76,7 @@ class Parsing(unittest.TestCase):
         self.assertEqual(d["ad"]["ready_replicas"], 0)
 
     def test_spans_skip_unfinished_and_parse_streamed_objects(self):
-        unfinished = {"name": "EmptyCart", "startTimeUnixNano": ns(0)}   # hanging span: never ended
+        unfinished = {"name": "EmptyCart", "startTimeUnixNano": ns(0)}
         text = traces("cart", [span("EmptyCart", 1), unfinished]) + "\n" + traces("cart", [span("EmptyCart", 2, error=True)])
         sp = parse_spans(text)
         self.assertEqual(len(sp), 2)
@@ -106,7 +106,7 @@ class Collect(unittest.TestCase):
         self.assertEqual(st["window"], {"start": "2026-12-13T12:00:00Z", "end": "2026-12-13T12:05:00Z", "seconds": 300})
         self.assertEqual(st["probes"]["successes"], 5)
         self.assertEqual([r["at"][11:] for r in st["probes"]["results"]],
-                         ["12:00:00Z", "12:01:00Z", "12:02:00Z", "12:03:00Z", "12:04:00Z"])   # spread over the window
+                         ["12:00:00Z", "12:01:00Z", "12:02:00Z", "12:03:00Z", "12:04:00Z"])
         self.assertEqual(st["emptycart"]["completed_ok"], 5)
         self.assertEqual(st["emptycart"]["errors"], 1)
         self.assertEqual(st["loadgen"], {"checkout_requests": 4, "checkout_failures": 0,
@@ -114,12 +114,12 @@ class Collect(unittest.TestCase):
         self.assertFalse(st["rollout"]["timed_out"])
         self.assertEqual(st["flags"]["cartFailure"]["variant"], "off")
         self.assertEqual(st["errors"], [])
-        self.assertEqual(set(st["error_rates"]), {"ad", "shipping"})   # measured even with empty thresholds
+        self.assertEqual(set(st["error_rates"]), {"ad", "shipping"})
 
     def test_error_rates_recorded_with_empty_thresholds(self):
         st = self.collect(dict(RECIPE))
         self.assertEqual(RECIPE["oracle"]["error_rate_thresholds"], {})
-        self.assertEqual(set(st["error_rates"]), {"ad", "shipping"})   # none of the incident path
+        self.assertEqual(set(st["error_rates"]), {"ad", "shipping"})
         self.assertAlmostEqual(st["error_rates"]["ad"]["rate"], 0.1)
 
     def test_error_rates_only_outside_incident_path_when_thresholds_set(self):

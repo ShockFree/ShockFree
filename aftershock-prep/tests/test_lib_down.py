@@ -12,7 +12,6 @@ sys.path.insert(0, str(ROOT))
 
 from oracle.common import find_bash  # noqa: E402
 
-# CP_FAILS = số lần docker cp đầu tiên bị lỗi; CP_BODY = nội dung chép được; DELETE_RC = mã thoát của kind delete
 STUBS = r'''
 set -euo pipefail
 source ./lib.sh
@@ -37,7 +36,7 @@ class Down(unittest.TestCase):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         d = Path(t.name)
-        shutil.copyfile(ROOT / "aftershock-prep" / "lib.sh", d / "lib.sh")  # build/ và results/ nằm trong thư mục tạm
+        shutil.copyfile(ROOT / "aftershock-prep" / "lib.sh", d / "lib.sh")
         (d / "t.sh").write_text(STUBS, encoding="utf-8", newline="\n")
         (d / "calls").touch()
         env = {**os.environ, "CP_FAILS": str(cp_fails), "CP_BODY": body, "CLUSTERS": clusters,

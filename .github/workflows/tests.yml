@@ -53,3 +53,9 @@ jobs:
       - name: recipes
         if: ${{ !cancelled() }}
         run: for f in recipes/*.yaml; do python -m runner validate --recipe "$f" || exit 1; done
+      - name: tools
+        if: ${{ !cancelled() }}
+        run: python -m unittest discover -s tools/tests -t .
+      - name: no comments
+        if: ${{ !cancelled() }}
+        run: python tools/strip_comments.py --check

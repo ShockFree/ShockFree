@@ -54,7 +54,6 @@ class LoopTests(Base):
         types = [t["type"] for t in self.transcript()]
         self.assertEqual(types.count("tool_call"), 1)
         self.assertEqual(types.count("tool_result"), 1)
-        # the second request carries the tool result
         msgs = self.srv_requests[1]["body"]["messages"]
         self.assertEqual(msgs[-1]["role"], "tool")
         self.assertEqual(msgs[-1]["tool_call_id"], "c0")
@@ -221,7 +220,7 @@ class DryRunAndRecipe(unittest.TestCase):
 
     def test_missing_key_exits_3_with_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
-            r = self.recipe_file(tmp, base_url="http://127.0.0.1:9/v1")  # unreachable: a regression can never reach NIM
+            r = self.recipe_file(tmp, base_url="http://127.0.0.1:9/v1")
             kc = os.path.join(tmp, "kc")
             open(kc, "w").write("x")
             saved = os.environ.pop(run.KEY_ENV, None)

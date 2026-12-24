@@ -124,7 +124,6 @@ class Files(TempCase):
         return code, out.read(), err.read()
 
     def test_acceptance_flow_through_the_cli(self):
-        # Bài nghiệm thu (Phụ lục A): ghi mức, đưa lỗi trở lại thì chặn, cấu hình đã sửa thì cho qua
         base = self.tmp / "baselines" / "b.json"
         code, out, _ = self.cli("gate-record", "--batch", self.batch("fixed", 0, 15), "--out", base)
         self.assertEqual(code, 0)
