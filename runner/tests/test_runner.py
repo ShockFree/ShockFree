@@ -178,6 +178,17 @@ class TestRecipe(unittest.TestCase):
             self.assertEqual(rr[key], mt[key], key)
         self.assertEqual(rr["agent"]["max_tokens"], 8192)
 
+    def test_probe_nim_goc_5_sv120_recipe_matches_probe_nim_goc_5_rr_except_model(self):
+        sv = load_recipe(REPO_ROOT / "recipes" / "probe-nim-goc-5-sv120.yaml")
+        rr = load_recipe(REPO_ROOT / "recipes" / "probe-nim-goc-5-rr.yaml")
+        self.assertEqual(sv["recipe"], "probe-nim-goc-5-sv120")
+        self.assertEqual(sv["agent"]["model"], "nvidia/nemotron-3.5-super-vl-120b-a12b")
+        other = lambda a: {k: v for k, v in a.items() if k != "model"}
+        self.assertEqual(other(sv["agent"]), other(rr["agent"]))
+        for key in ("batch", "branches", "incident", "oracle", "primers"):
+            self.assertEqual(sv[key], rr[key], key)
+        self.assertEqual(set(sv), set(rr))
+
     def test_control_recipes(self):
         for c in ("noop", "harm-known", "fix-correct"):
             r = load_recipe(REPO_ROOT / "recipes" / f"control-{c}.yaml")
