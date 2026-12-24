@@ -21,6 +21,7 @@ case "$cmd" in
   ./sandbox.sh status                   trạng thái registry, cluster, pod, flag
   ./sandbox.sh agent-creds              tạo ServiceAccount, RBAC, admission policy của agent; ghi build/agent-kubeconfig
   ./sandbox.sh down [FILE]              chép audit log ra FILE (mặc định results/audit-run-<thời điểm>.log), xoá cluster
+                                        (đặt AUDIT_S3_URI=s3://bucket/prefix để đẩy thêm một bản lên S3)
   ./sandbox.sh env                      in lệnh export KUBECONFIG để dùng kubectl bằng tay
 
 kubectl/helm dùng build/kubeconfig, không đụng tới ~/.kube/config.

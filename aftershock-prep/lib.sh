@@ -171,6 +171,22 @@ sb_up() {
   say "Sandbox sẵn sàng: tạo cluster $((t1-t0)) s | nạp image $((t2-t1)) s | cài + sẵn sàng $((t3-t2)) s | tổng $((t3-t0)) s"
 }
 
+sb_upload_audit() {
+  local src=$1 base=${AUDIT_S3_URI:-} rel=${1##*/} dir="" uri
+  [[ -n "$base" ]] || return 0
+  if [[ ! "$base" =~ ^s3://[^/]+ ]]; then
+    say "LỖI: AUDIT_S3_URI phải có dạng s3://bucket[/prefix], đang là '$base'; không đẩy audit log"; return 0
+  fi
+  if [[ "$src" == */results/* ]]; then rel=${src##*/results/}; fi
+  if [[ "$rel" == */* ]]; then dir="${rel%/*}/"; fi
+  uri="${base%/}/${dir}$(date -u +%Y%m%dT%H%M%SZ)-${rel##*/}"
+  if timeout -k 5 "${AUDIT_S3_TIMEOUT:-120}" aws s3 cp "$src" "$uri" --only-show-errors >&2; then
+    say "Đã đẩy audit log lên $uri"
+  else
+    say "LỖI: không đẩy được audit log lên S3 ($uri); bản ở máy: $src"
+  fi
+}
+
 sb_down() {
   local dest=${1:-"$RESULTS/audit-run-$(date +%Y%m%d-%H%M%S).log"}
   if ! cluster_exists; then say "Không có cluster $CLUSTER"; return 0; fi
@@ -180,7 +196,7 @@ sb_down() {
        && [[ -s "$dest" ]]; then copied=1; break; fi
     if (( try < 3 )); then sleep 2; fi
   done
-  if (( copied )); then say "Audit log: $dest ($(du -h "$dest" | cut -f1))"
+  if (( copied )); then say "Audit log: $dest ($(du -h "$dest" | cut -f1))"; sb_upload_audit "$dest"
   else say "LỖI: Không chép được audit log sau $try lần"; rc=1; fi
   if kind delete cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" >/dev/null 2>&1; then say "Đã xoá cluster $CLUSTER"
   else say "LỖI: không xoá được cluster $CLUSTER"; rc=1; fi
