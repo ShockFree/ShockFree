@@ -40,6 +40,24 @@ split_ref() {
   echo "$host $path $tag"
 }
 
+sb_host_path() {
+  local p=$1 drive rest
+  if [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]] && [[ "$p" =~ ^/([A-Za-z])(/.*)?$ ]]; then
+    p="${BASH_REMATCH[1]}:${BASH_REMATCH[2]}"
+  fi
+  if [[ "$p" =~ ^([A-Za-z]):([/\\].*)?$ ]]; then
+    drive=${BASH_REMATCH[1]}
+    rest=${BASH_REMATCH[2]//\\//}
+    p="/run/desktop/mnt/host/${drive,,}$rest"
+  fi
+  printf '%s\n' "$p"
+}
+
+sb_render_kind() {
+  sed "s#hostPath: ./audit-policy.yaml#hostPath: $(sb_host_path "$SB_DIR_NATIVE")/audit-policy.yaml#" \
+    "$SB_DIR/kind-config.yaml" > "$BUILD/kind-config.run.yaml"
+}
+
 sb_render() {
   helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts >/dev/null 2>&1 || true
   helm repo update open-telemetry >/dev/null
@@ -47,8 +65,7 @@ sb_render() {
   python3 "$SB_DIR/gen_values.py" "$BUILD/chart-values.yaml" "$BUILD" >&2
   helm template obs "$CHART" --version "$CHART_VERSION" -f "$BUILD/obs-values.yaml" > "$BUILD/rendered-obs.yaml"
   helm template demo "$CHART" --version "$CHART_VERSION" -f "$BUILD/demo-values.yaml" > "$BUILD/rendered-demo.yaml"
-  sed "s#hostPath: ./audit-policy.yaml#hostPath: ${SB_DIR_NATIVE}/audit-policy.yaml#" \
-    "$SB_DIR/kind-config.yaml" > "$BUILD/kind-config.run.yaml"
+  sb_render_kind
 }
 
 sb_pull_images() {
@@ -104,6 +121,7 @@ sb_prepare() {
 sb_create() {
   if cluster_exists; then kind delete cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" >/dev/null 2>&1 || true; fi
   [[ -f "$BUILD/kind-config.run.yaml" ]] || sb_render
+  sb_render_kind
   kind create cluster --name "$CLUSTER" --config "$BUILD/kind-config.run.yaml" --kubeconfig "$KUBECONFIG" >&2
 }
 
