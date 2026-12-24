@@ -127,6 +127,18 @@ class WindowsJobAssignment(TempCase):
                 self.assertEqual(self.run_tree("raise SystemExit(7)", 30), 7)
                 with self.assertRaises(subprocess.TimeoutExpired):
                     self.run_tree("import time; time.sleep(30)", 1)
+                self.remove_when_released(self.tmp / "out.log")
+
+    @staticmethod
+    def remove_when_released(path, timeout=5):
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                return path.unlink()
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
 
     def test_job_handle_is_closed_when_init_raises(self):
         from ctypes import wintypes
