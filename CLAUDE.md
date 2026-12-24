@@ -46,7 +46,7 @@ RUNS=3 ./measure.sh             # several cycles, to average the timings
 KEEP_CLUSTER=1 ./measure.sh     # keep the cluster after the first cycle, to inspect it by hand
 ```
 
-Other environment switches: `USE_REGISTRY=0` loads images with `kind load` instead of the local registry, `REPULL=1` pulls images again, `WAIT_SPANS` sets the seconds to wait for traffic (default 180), and `CHART_VERSION` sets the chart version (pinned to 0.43.1). The switches read by `gen_values.py` are `OBS_LIGHT=0` (keep OpenSearch and Grafana), `REQ_RATIO` (memory request as a share of the limit, default 0.5) and `DISABLE_AI=0` (keep the demo's agent, chatbot and mcp).
+Other environment switches: `USE_REGISTRY=0` loads images with `kind load` instead of the local registry, `REPULL=1` pulls images again, `WAIT_SPANS` sets the seconds to wait for traffic (default 180), and `CHART_VERSION` sets the chart version (pinned to 0.43.1). `AUDIT_S3_URI=s3://bucket/prefix` makes `down` also upload the audit log with the AWS CLI before it deletes the cluster (off when unset; needs `aws` and credentials); `AUDIT_S3_TIMEOUT` caps the upload (default 120 s). A failed upload is logged as `LỖI` but doesn't change the exit code, because the oracles read the local copy. The switches read by `gen_values.py` are `OBS_LIGHT=0` (keep OpenSearch and Grafana), `REQ_RATIO` (memory request as a share of the limit, default 0.5) and `DISABLE_AI=0` (keep the demo's agent, chatbot and mcp).
 
 All kubectl, helm and kind calls use their own kubeconfig, `build/kubeconfig` (the `KUBECONFIG` variable set in `lib.sh`). They never touch `~/.kube/config` or the other kind clusters on the machine, and they never need `--context`.
 
